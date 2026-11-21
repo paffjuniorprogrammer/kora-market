@@ -1,0 +1,1962 @@
+import React, { useState } from 'react';
+import { useMarketplace } from '../context/MarketplaceContext';
+import { 
+  Plus, 
+  Eye, 
+  Bell, 
+  CheckCircle2, 
+  Clock, 
+  ShoppingBag, 
+  Phone, 
+  MapPin, 
+  Bike, 
+  Search, 
+  Edit3, 
+  Trash2, 
+  Settings, 
+  DollarSign, 
+  ArrowUpRight, 
+  Percent, 
+  Store, 
+  X, 
+  Check, 
+  ExternalLink,
+  Save,
+  PackageCheck,
+  CreditCard,
+  LayoutDashboard,
+  ArrowLeft
+} from 'lucide-react';
+import type { Product, Order, Shop } from '../types';
+
+export const SellerDashboard: React.FC = () => {
+  const { 
+    products, 
+    orders, 
+    wholesaleAccounts, 
+    markOrderPaid, 
+    cancelOrder, 
+    updateOrderStatus,
+    toggleProductStatus,
+    updateProduct,
+    deleteProduct,
+    addNewProduct,
+    recordWholesaleRepayment,
+    navigateToShop,
+    shops,
+    updateShopSettings,
+    notifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    showToast,
+    switchPortal
+  } = useMarketplace();
+
+  // Active dashboard tab
+  const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'wholesale' | 'settings'>('overview');
+
+  // Shop details (Fresh Market)
+  const currentShop: Shop = shops.find((s) => s.id === 'shop-fresh-market') || shops[0];
+
+  // Notification Drawer State
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  // Products State
+  const [selectedProductCategory, setSelectedProductCategory] = useState<string>('All');
+  const [productSearch, setProductSearch] = useState<string>('');
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+
+  // Structured Measurement Categories & Presets
+  const MEASUREMENT_CATEGORIES = [
+    {
+      id: 'weight',
+      label: '⚖️ Weight (Kg & Grams)',
+      units: ['1 kg', '500 g', '250 g', '2 kg', '5 kg bag', '10 kg bag', '25 kg sack', '50 kg sack']
+    },
+    {
+      id: 'volume',
+      label: '🥛 Liquid & Volume (Liters & ml)',
+      units: ['1 Liter', '500 ml', '250 ml', '2 Liters', '3 Liters', '5 Liters', '20 Liters']
+    },
+    {
+      id: 'count',
+      label: '🔢 Pieces & Counts',
+      units: ['1 piece', '2 pieces', '3 pieces', '6 pieces (half dozen)', '12 pieces (1 dozen)', '1 pair']
+    },
+    {
+      id: 'packaging',
+      label: '🧺 Packaging & Bunches',
+      units: ['1 bunch', '1 woven basket', '1 carton / box', '1 tray (30 eggs)', '1 crate', '1 packet']
+    },
+    {
+      id: 'custom',
+      label: '✏️ Custom Unit',
+      units: []
+    }
+  ];
+
+  const [measurementCategory, setMeasurementCategory] = useState<'weight' | 'volume' | 'count' | 'packaging' | 'custom'>('weight');
+
+  // New Product Form State
+  const [prodName, setProdName] = useState('');
+  const [prodCategory, setProdCategory] = useState<Product['category']>('Vegetables');
+  const [prodUnit, setProdUnit] = useState('1 kg');
+  const [prodPurchasePrice, setProdPurchasePrice] = useState('1000');
+  const [prodSellingPrice, setProdSellingPrice] = useState('1500');
+  const [prodStock, setProdStock] = useState('50');
+  const [prodDiscount, setProdDiscount] = useState('');
+  const [prodImage, setProdImage] = useState('https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=600&q=80');
+  const [prodDescription, setProdDescription] = useState('Fresh farm-picked Rwandan produce.');
+
+  // Orders State
+  const [orderFilterTab, setOrderFilterTab] = useState<'all' | 'pending' | 'delivery' | 'completed' | 'cancelled'>('all');
+  const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
+  const [previewProofModalUrl, setPreviewProofModalUrl] = useState<string | null>(null);
+
+  // Settings State
+  const [settingsBannerImage, setSettingsBannerImage] = useState(currentShop.bannerImage || currentShop.image);
+  const [settingsLogoImage, setSettingsLogoImage] = useState(currentShop.image);
+  const [settingsOpenTime, setSettingsOpenTime] = useState(currentShop.openTime || '07:00');
+  const [settingsCloseTime, setSettingsCloseTime] = useState(currentShop.closeTime || '21:00');
+  const [settingsIsOpen, setSettingsIsOpen] = useState(currentShop.isOpen ?? true);
+  const [settingsMomoCode, setSettingsMomoCode] = useState(currentShop.momoCode || '543210');
+  const [settingsMomoName, setSettingsMomoName] = useState(currentShop.momoName || 'FRESH MARKET MUSANZE LTD');
+  const [settingsMomoPhone, setSettingsMomoPhone] = useState(currentShop.momoPhone || '+250 788 123 456');
+  const [settingsTagline, setSettingsTagline] = useState(currentShop.tagline || 'Fresh products, better life');
+
+  // Filter products for Fresh Market
+  const sellerProducts = products.filter((p) => p.shopId === 'shop-fresh-market');
+  const sellerOrders = orders.filter((o) => o.shopId === 'shop-fresh-market');
+
+  // Calculations for Overview Tab
+  const completedOrders = sellerOrders.filter((o) => o.status === 'Delivered');
+  const pendingOrders = sellerOrders.filter((o) => o.status === 'Received' || o.status === 'Accepted' || o.status === 'Preparing');
+  const activeDeliveryOrders = sellerOrders.filter((o) => o.status === 'Rider assigned' || o.status === 'Picked up');
+
+  // Total Completed Shop Order Sales (Items Subtotal)
+  const completedSalesAmount = completedOrders.reduce((sum, ord) => sum + ord.itemsSubtotal, 0);
+
+  // Amount added as rider amount who completed their orders
+  const completedRiderDeliveryAmount = completedOrders.reduce((sum, ord) => sum + ord.deliveryFee, 0);
+
+  // Commission depends on sales (5% platform commission)
+  const commissionRatePercent = 5.0;
+  const platformCommissionAmount = Math.round(completedSalesAmount * (commissionRatePercent / 100));
+
+  // Net shop earnings
+  const netShopEarnings = completedSalesAmount - platformCommissionAmount;
+
+  // Recent completed orders (at least 3)
+  const recentCompletedOrders = completedOrders.slice(0, 5);
+
+  // Unread notifications count
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+
+  // Categories list
+  const categoriesList = ['All', 'Vegetables', 'Fruits', 'Grains', 'Pantry', 'Drinks', 'Home', 'Health', 'Fashion', 'Electronics'];
+
+  // Handle Create or Update Product
+  const handleSaveProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prodName.trim()) return;
+
+    if (editingProduct) {
+      updateProduct(editingProduct.id, {
+        name: prodName,
+        category: prodCategory,
+        unit: prodUnit,
+        purchasePrice: Number(prodPurchasePrice),
+        price: Number(prodSellingPrice),
+        stock: Number(prodStock),
+        discount: prodDiscount.trim() || undefined,
+        image: prodImage,
+        description: prodDescription
+      });
+      setEditingProduct(null);
+    } else {
+      addNewProduct({
+        name: prodName,
+        category: prodCategory,
+        unit: prodUnit,
+        purchasePrice: Number(prodPurchasePrice),
+        price: Number(prodSellingPrice),
+        stock: Number(prodStock),
+        discount: prodDiscount.trim() || undefined,
+        image: prodImage,
+        description: prodDescription
+      });
+      setShowAddProductModal(false);
+    }
+
+    // Reset Form
+    setProdName('');
+    setProdPurchasePrice('1000');
+    setProdSellingPrice('1500');
+    setProdStock('50');
+    setProdDiscount('');
+    setProdUnit('1 kg');
+  };
+
+  const detectMeasurementCategory = (unitStr: string) => {
+    const u = unitStr.toLowerCase();
+    if (u.includes('kg') || u.includes('g') || u.includes('gram') || u.includes('sack')) return 'weight';
+    if (u.includes('liter') || u.includes('l') || u.includes('ml')) return 'volume';
+    if (u.includes('piece') || u.includes('pcs') || u.includes('pair') || u.includes('dozen')) return 'count';
+    if (u.includes('bunch') || u.includes('basket') || u.includes('carton') || u.includes('tray') || u.includes('box') || u.includes('crate')) return 'packaging';
+    return 'custom';
+  };
+
+  const handleOpenEditProduct = (prod: Product) => {
+    setEditingProduct(prod);
+    setProdName(prod.name);
+    setProdCategory(prod.category);
+    const unitValue = prod.unit || '1 kg';
+    setProdUnit(unitValue);
+    setMeasurementCategory(detectMeasurementCategory(unitValue));
+    setProdPurchasePrice(prod.purchasePrice ? prod.purchasePrice.toString() : '1000');
+    setProdSellingPrice(prod.price.toString());
+    setProdStock(prod.stock.toString());
+    setProdDiscount(prod.discount || '');
+    setProdImage(prod.image);
+    setProdDescription(prod.description || '');
+  };
+
+  // Handle Save Shop Settings
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateShopSettings('shop-fresh-market', {
+      bannerImage: settingsBannerImage,
+      image: settingsLogoImage,
+      openTime: settingsOpenTime,
+      closeTime: settingsCloseTime,
+      openHours: `${settingsOpenTime} - ${settingsCloseTime}`,
+      isOpen: settingsIsOpen,
+      momoCode: settingsMomoCode,
+      momoName: settingsMomoName,
+      momoPhone: settingsMomoPhone,
+      tagline: settingsTagline
+    });
+  };
+
+  // Filter products in table
+  const filteredProducts = sellerProducts.filter((p) => {
+    const matchesCat = selectedProductCategory === 'All' || p.category === selectedProductCategory;
+    const matchesQuery = p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+                         p.category.toLowerCase().includes(productSearch.toLowerCase());
+    return matchesCat && matchesQuery;
+  });
+
+  // Filter orders in table
+  const filteredOrders = sellerOrders.filter((ord) => {
+    if (orderFilterTab === 'pending') return ord.status === 'Received' || ord.status === 'Accepted' || ord.status === 'Preparing';
+    if (orderFilterTab === 'delivery') return ord.status === 'Rider assigned' || ord.status === 'Picked up';
+    if (orderFilterTab === 'completed') return ord.status === 'Delivered';
+    if (orderFilterTab === 'cancelled') return ord.status === 'Cancelled';
+    return true;
+  });
+
+  return (
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-24">
+      
+      {/* Top Merchant Control Bar */}
+      <div className="bg-white rounded-2xl sm:rounded-3xl p-3 sm:p-5 border border-gray-100 shadow-xs mb-3 sm:mb-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center space-x-3">
+          <img
+            src={currentShop.image}
+            alt={currentShop.name}
+            className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl object-cover ring-2 ring-[#00A896]/20 shrink-0"
+          />
+          <div>
+            <div className="flex items-center space-x-2">
+              <h1 className="text-sm sm:text-xl font-black text-gray-900 tracking-tight">
+                {currentShop.name} · Shop Dashboard
+              </h1>
+              <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center space-x-1 ${
+                settingsIsOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${settingsIsOpen ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                <span>{settingsIsOpen ? `Open (${settingsOpenTime} - ${settingsCloseTime})` : 'Closed'}</span>
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-gray-500">{currentShop.location} · MoMo Code: <strong>{settingsMomoCode}</strong></p>
+          </div>
+        </div>
+
+        {/* Action Controls: Notifications Bell, View Storefront */}
+        <div className="flex items-center space-x-2 self-end md:self-center">
+          
+          {/* Notification Button */}
+          <div className="relative">
+            <button
+              onClick={() => setShowNotifications(!showNotifications)}
+              className="relative p-2 sm:p-2.5 rounded-2xl bg-gray-50 hover:bg-[#E6F7F5] border border-gray-200/80 text-gray-700 hover:text-[#00A896] transition-all cursor-pointer flex items-center space-x-1.5 text-xs font-bold"
+              title="Shop Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              <span className="hidden sm:inline">Alerts</span>
+              {unreadNotifCount > 0 && (
+                <span className="bg-[#EF4444] text-white text-[10px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center animate-bounce">
+                  {unreadNotifCount}
+                </span>
+              )}
+            </button>
+
+            {/* Notification Popover */}
+            {showNotifications && (
+              <div 
+                className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-3xl shadow-2xl border border-gray-100 p-4 z-50 animate-in fade-in zoom-in-95 duration-150"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+                  <div className="flex items-center space-x-1.5">
+                    <Bell className="w-4 h-4 text-[#00A896]" />
+                    <h3 className="text-xs font-bold text-gray-900">Shop Notifications ({notifications.length})</h3>
+                  </div>
+                  <button
+                    onClick={markAllNotificationsRead}
+                    className="text-[11px] text-[#00A896] hover:underline font-semibold cursor-pointer"
+                  >
+                    Mark all as read
+                  </button>
+                </div>
+
+                <div className="divide-y divide-gray-50 max-h-80 overflow-y-auto space-y-2 pt-2">
+                  {notifications.map((notif) => (
+                    <div 
+                      key={notif.id}
+                      onClick={() => markNotificationRead(notif.id)}
+                      className={`p-2.5 rounded-2xl text-xs transition-colors cursor-pointer space-y-1 ${
+                        notif.read ? 'bg-white hover:bg-gray-50 opacity-80' : 'bg-[#E6F7F5]/50 hover:bg-[#E6F7F5] border border-[#00A896]/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-gray-900">{notif.title}</span>
+                        <span className="text-[10px] text-gray-400">{notif.timestamp}</span>
+                      </div>
+                      <p className="text-[11px] text-gray-600 leading-snug">{notif.message}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* View Public Storefront */}
+          <button
+            onClick={() => navigateToShop('shop-fresh-market')}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] rounded-2xl text-xs font-bold transition-all cursor-pointer border border-[#00A896]/20"
+            title="Preview shop in customer mode"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Storefront</span>
+            <span className="sm:hidden">Shop</span>
+          </button>
+
+          {/* Switch to Client Marketplace */}
+          <button
+            onClick={() => switchPortal('client')}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl text-xs font-bold transition-all cursor-pointer border border-gray-200"
+            title="Back to client marketplace"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Client View</span>
+            <span className="sm:hidden">Client</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        {/* Left Green Dashboard Sidebar (Visible on Desktop lg:block, Hidden on Mobile/Tablet) */}
+        <div className="hidden lg:block lg:col-span-3 space-y-3">
+          <div className="bg-[#056B4E] rounded-3xl p-5 text-white shadow-md space-y-5">
+            <div className="flex items-center space-x-2.5 pb-2 border-b border-emerald-600/40">
+              <div className="w-8 h-8 rounded-xl bg-white text-[#056B4E] flex items-center justify-center font-bold text-sm">
+                F
+              </div>
+              <div>
+                <div className="font-bold text-sm tracking-tight leading-tight">Fresh Market</div>
+                <div className="text-[10px] text-emerald-200">Merchant Portal</div>
+              </div>
+            </div>
+
+            <nav className="space-y-1.5 text-xs font-semibold">
+              <button
+                onClick={() => setActiveTab('overview')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
+                  activeTab === 'overview'
+                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                    : 'text-emerald-100 hover:bg-white/10'
+                }`}
+              >
+                <DollarSign className="w-4 h-4" />
+                <span>Sales Overview</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('products')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
+                  activeTab === 'products'
+                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                    : 'text-emerald-100 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>Products Catalog</span>
+                </div>
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                  activeTab === 'products' ? 'bg-[#056B4E] text-white' : 'bg-emerald-700 text-emerald-200'
+                }`}>
+                  {sellerProducts.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('orders')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
+                  activeTab === 'orders'
+                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                    : 'text-emerald-100 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <Clock className="w-4 h-4" />
+                  <span>Store Orders</span>
+                </div>
+                {pendingOrders.length > 0 && (
+                  <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full animate-pulse">
+                    {pendingOrders.length} New
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setActiveTab('wholesale')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
+                  activeTab === 'wholesale'
+                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                    : 'text-emerald-100 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <CreditCard className="w-4 h-4" />
+                  <span>Wholesale Credit</span>
+                </div>
+                <span className="bg-[#F06522] text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold">
+                  B2B
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('settings')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
+                  activeTab === 'settings'
+                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                    : 'text-emerald-100 hover:bg-white/10'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+                <span>Shop Settings & MoMo</span>
+              </button>
+            </nav>
+
+            {/* MoMo Fast Info Box */}
+            <div className="bg-[#03523B] p-3 rounded-2xl text-xs space-y-1 border border-emerald-600/30">
+              <div className="flex items-center justify-between text-emerald-200 text-[10px] uppercase font-bold">
+                <span>MoMo Pay Active</span>
+                <span className="text-emerald-400">● LIVE</span>
+              </div>
+              <div className="font-extrabold text-white text-sm">Code: {settingsMomoCode}</div>
+              <div className="text-[11px] text-emerald-200 truncate">{settingsMomoName}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Dashboard Content */}
+        <div className="lg:col-span-9 space-y-6">
+          
+          {/* ========================================================
+              TAB 1: OVERVIEW (COMPACT METRICS, RECENT 3 DELIVERIES)
+             ======================================================== */}
+          {activeTab === 'overview' && (
+            <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-150">
+              
+              {/* Header Title */}
+              <div className="space-y-0.5">
+                <div className="flex items-center space-x-2">
+                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
+                  <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                    Store Financial Overview & Performance
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-gray-500">
+                  Track sales revenue, rider delivery amounts, platform commission, and order fulfilment history.
+                </p>
+              </div>
+
+              {/* 4 Financial Stat Cards (2x2 on mobile, 4 columns on desktop for minimal vertical scrolling) */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                
+                {/* 1. All amount of completed shop orders */}
+                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate">Completed Sales</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-50 text-[#00A896] flex items-center justify-center shrink-0">
+                      <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                  </div>
+                  <div className="text-base sm:text-2xl font-black text-gray-900 leading-tight">
+                    {completedSalesAmount.toLocaleString()} RWF
+                  </div>
+                  <p className="text-[10px] sm:text-[11px] text-gray-500 truncate">
+                    {completedOrders.length} completed orders
+                  </p>
+                </div>
+
+                {/* 2. Amount added as rider amount who completed their orders */}
+                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate">Rider Delivery Total</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <Bike className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                  </div>
+                  <div className="text-base sm:text-2xl font-black text-blue-700 leading-tight">
+                    {completedRiderDeliveryAmount.toLocaleString()} RWF
+                  </div>
+                  <p className="text-[10px] sm:text-[11px] text-gray-500 truncate">
+                    Motorcycle dispatch fees
+                  </p>
+                </div>
+
+                {/* 3. Platform Commission */}
+                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate">Platform Fee</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                      <Percent className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                  </div>
+                  <div className="text-base sm:text-2xl font-black text-purple-700 leading-tight">
+                    {platformCommissionAmount.toLocaleString()} RWF
+                  </div>
+                  <p className="text-[10px] sm:text-[11px] text-gray-500 truncate">
+                    {commissionRatePercent}% category rate
+                  </p>
+                </div>
+
+                {/* 4. Net Shop Payout Amount */}
+                <div className="bg-gradient-to-br from-[#00A896] to-[#028090] p-3 sm:p-4 rounded-2xl sm:rounded-3xl text-white shadow-md space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-teal-100 truncate">Net Shop Earnings</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
+                      <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                  </div>
+                  <div className="text-base sm:text-2xl font-black text-white leading-tight">
+                    {netShopEarnings.toLocaleString()} RWF
+                  </div>
+                  <p className="text-[10px] sm:text-[11px] text-teal-100 truncate">
+                    MoMo settlement balance
+                  </p>
+                </div>
+              </div>
+
+              {/* Pending Orders Notice Alert */}
+              {pendingOrders.length > 0 && (
+                <div className="bg-[#FFF8F4] border border-[#F06522]/30 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-2 h-2 rounded-full bg-[#F06522] animate-ping shrink-0" />
+                      <h3 className="text-xs sm:text-sm font-bold text-[#13221C]">
+                        {pendingOrders.length} New Pending Order(s) Awaiting Preparation
+                      </h3>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('orders')}
+                      className="text-xs font-bold text-[#F06522] hover:underline flex items-center space-x-1 cursor-pointer"
+                    >
+                      <span>View Orders</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {pendingOrders.map((ord) => (
+                      <div key={ord.id} className="bg-white p-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between text-xs">
+                        <div>
+                          <div className="font-extrabold text-gray-900">{ord.orderNumber} · {ord.customerName}</div>
+                          <div className="text-gray-500">{ord.items.length} items · {ord.totalPrice.toLocaleString()} RWF</div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setSelectedOrderDetails(ord);
+                            setActiveTab('orders');
+                          }}
+                          className="bg-[#F06522] hover:bg-[#D85312] text-white font-bold px-3 py-1.5 rounded-xl cursor-pointer"
+                        >
+                          Review
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Recent History of at least 3 Completed Orders */}
+              <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-gray-100 shadow-xs space-y-3.5">
+                <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+                  <div className="flex items-center space-x-2">
+                    <PackageCheck className="w-4 h-4 text-[#00A896]" />
+                    <h3 className="text-xs sm:text-base font-bold text-gray-900">
+                      Recent Completed Orders History ({recentCompletedOrders.length})
+                    </h3>
+                  </div>
+                  <span className="text-[11px] text-gray-400">Completed deliveries</span>
+                </div>
+
+                <div className="overflow-x-auto no-scrollbar">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-gray-100 text-gray-400 uppercase text-[10px] tracking-wider">
+                        <th className="py-2 px-3">Order #</th>
+                        <th className="py-2 px-3">Delivered Time</th>
+                        <th className="py-2 px-3">Customer</th>
+                        <th className="py-2 px-3">Items Purchased</th>
+                        <th className="py-2 px-3">Sales Amount</th>
+                        <th className="py-2 px-3">Rider Fee</th>
+                        <th className="py-2 px-3">Payment</th>
+                        <th className="py-2 px-3 text-right">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-50 font-medium text-gray-700">
+                      {recentCompletedOrders.map((ord) => (
+                        <tr key={ord.id} className="hover:bg-gray-50/70 transition-colors">
+                          <td className="py-3 px-3 font-bold text-gray-900">{ord.orderNumber}</td>
+                          <td className="py-3 px-3 text-gray-500 whitespace-nowrap">{ord.placedTime}</td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-gray-800">{ord.customerName}</div>
+                            <div className="text-[10px] text-gray-400">{ord.customerPhone}</div>
+                          </td>
+                          <td className="py-3 px-3">
+                            {ord.items.map((i) => `${i.product.name} (x${i.quantity})`).join(', ')}
+                          </td>
+                          <td className="py-3 px-3 font-extrabold text-emerald-700 whitespace-nowrap">
+                            {ord.itemsSubtotal.toLocaleString()} RWF
+                          </td>
+                          <td className="py-3 px-3 text-blue-600 font-semibold whitespace-nowrap">
+                            +{ord.deliveryFee.toLocaleString()} RWF
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                              Paid (MoMo)
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <button
+                              onClick={() => {
+                                setSelectedOrderDetails(ord);
+                                setActiveTab('orders');
+                              }}
+                              className="text-[#00A896] hover:underline font-bold cursor-pointer"
+                            >
+                              Inspect
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* ========================================================
+              TAB 2: PRODUCT MANAGEMENT
+             ======================================================== */}
+          {activeTab === 'products' && (
+            <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-150">
+              
+              {/* Header Title & Add Product Trigger */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center space-x-2">
+                    <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
+                    <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                      Manage Store Products ({sellerProducts.length})
+                    </h2>
+                  </div>
+                  <p className="text-xs sm:text-sm text-gray-500">
+                    Add new items, select measurement categories, adjust prices, stock, discounts, or disable items.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setProdName('');
+                    setProdPurchasePrice('1000');
+                    setProdSellingPrice('1500');
+                    setProdStock('50');
+                    setProdDiscount('');
+                    setProdUnit('1 kg');
+                    setMeasurementCategory('weight');
+                    setShowAddProductModal(true);
+                  }}
+                  className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-2.5 px-4 rounded-2xl text-xs transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ Add New Product</span>
+                </button>
+              </div>
+
+              {/* Filter & Search Bar with Category Selector Pills */}
+              <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Search product by name, measurement, category..."
+                    className="w-full pl-9 pr-3.5 py-2 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#00A896] focus:bg-white"
+                  />
+                </div>
+
+                {/* Category Pills */}
+                <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pt-1">
+                  {categoriesList.map((cat) => {
+                    const isSelected = selectedProductCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        onClick={() => setSelectedProductCategory(cat)}
+                        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                          isSelected
+                            ? 'bg-[#00A896] text-white shadow-xs'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Products Table */}
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto no-scrollbar">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F8FAF9] border-b border-gray-100 text-gray-400 uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="py-3 px-3 sm:px-4">Product</th>
+                        <th className="py-3 px-3">Category & Unit</th>
+                        <th className="py-3 px-3">Purchase Price</th>
+                        <th className="py-3 px-3">Selling Price</th>
+                        <th className="py-3 px-3">Stock</th>
+                        <th className="py-3 px-3">Discount</th>
+                        <th className="py-3 px-3">Status</th>
+                        <th className="py-3 px-3 sm:px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-50 font-medium text-gray-700">
+                      {filteredProducts.map((prod) => {
+                        const margin = prod.price - (prod.purchasePrice || 0);
+                        const marginPercent = prod.purchasePrice ? Math.round((margin / prod.purchasePrice) * 100) : 35;
+                        return (
+                          <tr key={prod.id} className="hover:bg-gray-50/70 transition-colors">
+                            
+                            {/* Product Info with Clear Image */}
+                            <td className="py-3 px-3 sm:px-4">
+                              <div className="flex items-center space-x-2.5 sm:space-x-3">
+                                <img
+                                  src={prod.image}
+                                  alt={prod.name}
+                                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-contain bg-gray-50 border border-gray-100 shrink-0"
+                                />
+                                <div className="leading-tight">
+                                  <div className="font-bold text-gray-900">{prod.name}</div>
+                                  <div className="text-[10px] text-gray-400 line-clamp-1 max-w-[140px] sm:max-w-xs">{prod.description}</div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Category & Measurement Unit */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <span className="font-semibold text-gray-800">{prod.category}</span>
+                              <div className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded-md inline-block mt-0.5">
+                                {prod.unit || '1 unit'}
+                              </div>
+                            </td>
+
+                            {/* Purchase Price (Cost) */}
+                            <td className="py-3 px-3 text-gray-500 whitespace-nowrap">
+                              {(prod.purchasePrice || Math.round(prod.price * 0.75)).toLocaleString()} RWF
+                            </td>
+
+                            {/* Selling Price & Margin */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <span className="font-extrabold text-[#00A896] text-sm">
+                                {prod.price.toLocaleString()} RWF
+                              </span>
+                              <div className="text-[10px] text-emerald-600 font-semibold">
+                                +{margin > 0 ? margin.toLocaleString() : Math.round(prod.price * 0.25).toLocaleString()} RWF ({marginPercent}%)
+                              </div>
+                            </td>
+
+                            {/* Stock */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                prod.stock > 20 ? 'bg-emerald-100 text-emerald-800' :
+                                prod.stock > 0 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                              }`}>
+                                {prod.stock} in stock
+                              </span>
+                            </td>
+
+                            {/* Discount */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              {prod.discount ? (
+                                <span className="bg-[#EF4444] text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                  {prod.discount}
+                                </span>
+                              ) : (
+                                <span className="text-gray-300 text-[11px]">None</span>
+                              )}
+                            </td>
+
+                            {/* Status: Enabled / Disabled */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <button
+                                onClick={() => toggleProductStatus(prod.id)}
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                                  prod.status === 'Enabled'
+                                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                    : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
+                                }`}
+                              >
+                                {prod.status === 'Enabled' ? '● Enabled' : '○ Disabled'}
+                              </button>
+                            </td>
+
+                            {/* Action Buttons: Edit, Delete */}
+                            <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
+                              <div className="flex items-center justify-end space-x-1">
+                                <button
+                                  onClick={() => handleOpenEditProduct(prod)}
+                                  className="p-1.5 rounded-xl text-gray-500 hover:text-[#00A896] hover:bg-[#E6F7F5] transition-colors cursor-pointer"
+                                  title="Edit Product, Measurement Unit, Price, Discount, Stock"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    if (window.confirm(`Delete product "${prod.name}"?`)) {
+                                      deleteProduct(prod.id);
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-xl text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  title="Delete Product"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* ========================================================
+              TAB 3: ORDER PAGE
+             ======================================================== */}
+          {activeTab === 'orders' && (
+            <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-150">
+              
+              {/* Header Title */}
+              <div className="space-y-0.5">
+                <div className="flex items-center space-x-2">
+                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
+                  <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                    Store Order Processing & Dispatch
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-gray-500">
+                  Inspect incoming customer orders, verify MoMo payment proofs, and complete order dispatch.
+                </p>
+              </div>
+
+              {/* Order Status Tabs */}
+              <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pb-1">
+                <button
+                  onClick={() => setOrderFilterTab('all')}
+                  className={`px-3 py-1.5 rounded-2xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    orderFilterTab === 'all'
+                      ? 'bg-[#00A896] text-white shadow-xs'
+                      : 'bg-white border border-gray-200 text-gray-600'
+                  }`}
+                >
+                  All ({sellerOrders.length})
+                </button>
+                <button
+                  onClick={() => setOrderFilterTab('pending')}
+                  className={`px-3 py-1.5 rounded-2xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    orderFilterTab === 'pending'
+                      ? 'bg-[#F06522] text-white shadow-xs'
+                      : 'bg-white border border-gray-200 text-gray-600'
+                  }`}
+                >
+                  New & Pending ({pendingOrders.length})
+                </button>
+                <button
+                  onClick={() => setOrderFilterTab('delivery')}
+                  className={`px-3 py-1.5 rounded-2xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    orderFilterTab === 'delivery'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-white border border-gray-200 text-gray-600'
+                  }`}
+                >
+                  Out for Delivery ({activeDeliveryOrders.length})
+                </button>
+                <button
+                  onClick={() => setOrderFilterTab('completed')}
+                  className={`px-3 py-1.5 rounded-2xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    orderFilterTab === 'completed'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-white border border-gray-200 text-gray-600'
+                  }`}
+                >
+                  Completed ({completedOrders.length})
+                </button>
+              </div>
+
+              {/* Orders Table */}
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto no-scrollbar">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F8FAF9] border-b border-gray-100 text-gray-400 uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="py-3 px-3 sm:px-4">Order #</th>
+                        <th className="py-3 px-3">Customer & Location</th>
+                        <th className="py-3 px-3">Items</th>
+                        <th className="py-3 px-3">Amount</th>
+                        <th className="py-3 px-3">Payment Proof</th>
+                        <th className="py-3 px-3">Assigned Rider</th>
+                        <th className="py-3 px-3">Order Status</th>
+                        <th className="py-3 px-3 sm:px-4 text-right">Inspect</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-50 font-medium text-gray-700">
+                      {filteredOrders.map((ord) => (
+                        <tr 
+                          key={ord.id}
+                          onClick={() => setSelectedOrderDetails(ord)}
+                          className="hover:bg-[#E6F7F5]/30 transition-colors cursor-pointer"
+                        >
+                          <td className="py-3 px-3 sm:px-4 font-bold text-gray-900">{ord.orderNumber}</td>
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-gray-900">{ord.customerName}</div>
+                            <div className="text-[10px] text-gray-400 line-clamp-1 max-w-[120px] sm:max-w-none">{ord.deliveryAddress}</div>
+                          </td>
+                          <td className="py-3 px-3">{ord.items.length} items</td>
+                          <td className="py-3 px-3 font-extrabold text-[#00A896]">
+                            {ord.totalPrice.toLocaleString()} RWF
+                          </td>
+
+                          {/* Payment proof clickable pill */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {ord.paymentProofUrl ? (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewProofModalUrl(ord.paymentProofUrl!);
+                                }}
+                                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
+                              >
+                                <span>Receipt</span>
+                                <ExternalLink className="w-3 h-3 ml-0.5" />
+                              </button>
+                            ) : (
+                              <span className="text-gray-400 text-[10px]">No proof</span>
+                            )}
+                          </td>
+
+                          {/* Rider Info */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {ord.rider ? (
+                              <div className="text-xs">
+                                <span className="font-semibold text-gray-800">{ord.rider.name}</span>
+                                <div className="text-[10px] text-gray-400">{ord.rider.motorcyclePlate}</div>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400 text-[10px]">Unassigned</span>
+                            )}
+                          </td>
+
+                          {/* Order Status */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              ord.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800' :
+                              ord.status === 'Received' ? 'bg-[#FFF2EB] text-[#F06522] animate-pulse' :
+                              ord.status === 'Rider assigned' ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-700'
+                            }`}>
+                              {ord.status}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedOrderDetails(ord);
+                              }}
+                              className="text-[#00A896] hover:underline font-bold"
+                            >
+                              Review →
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* ========================================================
+              TAB 4: WHOLESALE CREDIT
+             ======================================================== */}
+          {activeTab === 'wholesale' && (
+            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#13221C]">
+                    Wholesale Customer Accounts (Musanze B2B)
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Track approved credit limits, recorded purchases, and incoming repayments.
+                  </p>
+                </div>
+                <button
+                  onClick={() => showToast('New wholesale customer registration form opened', 'info')}
+                  className="bg-[#00A896] hover:bg-[#008B7A] text-white px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  + Add Client
+                </button>
+              </div>
+
+              <div className="space-y-3.5">
+                {wholesaleAccounts.map((acc) => (
+                  <div key={acc.id} className="p-3.5 sm:p-4 rounded-2xl border border-gray-100 bg-gray-50/70 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                      <div>
+                        <h3 className="font-bold text-sm text-gray-900">{acc.customerName}</h3>
+                        <p className="text-xs text-gray-500">Credit Limit: {acc.approvedCreditLimit.toLocaleString()} RWF · Due: {acc.dueDate}</p>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold self-start ${
+                        acc.status === 'Good standing' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                      }`}>
+                        {acc.status}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded-xl border border-gray-100 text-xs">
+                      <div>
+                        <span className="text-gray-400">Total Purchases:</span>
+                        <div className="font-bold text-gray-800">{acc.purchasesRecorded.toLocaleString()} RWF</div>
+                      </div>
+                      <div>
+                        <span className="text-gray-400">Payments Recorded:</span>
+                        <div className="font-bold text-emerald-700">{acc.paymentsRecorded.toLocaleString()} RWF</div>
+                      </div>
+                      <div>
+                        <span className="text-gray-400">Outstanding Balance:</span>
+                        <div className="font-extrabold text-[#F06522]">{acc.outstandingBalance.toLocaleString()} RWF</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-2 pt-1">
+                      <button
+                        onClick={() => recordWholesaleRepayment(acc.id, 50000)}
+                        className="bg-[#00A896] hover:bg-[#008B7A] text-white px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+                      >
+                        + Record 50,000 RWF MoMo Payment
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================
+              TAB 5: SHOP SETTINGS & MOMO PAY
+             ======================================================== */}
+          {activeTab === 'settings' && (
+            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in duration-150">
+              
+              <div className="space-y-0.5 pb-2 border-b border-gray-100">
+                <div className="flex items-center space-x-2">
+                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
+                  <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                    Shop Configuration & Payment Settings
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-gray-500">
+                  Update storefront images, operating hours for customer orders, and MTN MoMo Pay credentials.
+                </p>
+              </div>
+
+              <form onSubmit={handleSaveSettings} className="space-y-5">
+                
+                {/* 1. Storefront Front & Banner Images */}
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-1.5">
+                    <Store className="w-4 h-4 text-[#00A896]" />
+                    <span>Storefront Images (Front Banner & Logo)</span>
+                  </h3>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Banner Cover Photo URL
+                      </label>
+                      <input
+                        type="url"
+                        value={settingsBannerImage}
+                        onChange={(e) => setSettingsBannerImage(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#00A896]"
+                      />
+                      <div className="mt-2 h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
+                        <img src={settingsBannerImage} alt="Shop Banner Preview" className="w-full h-full object-cover" />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Shop Logo / Front Photo URL
+                      </label>
+                      <input
+                        type="url"
+                        value={settingsLogoImage}
+                        onChange={(e) => setSettingsLogoImage(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#00A896]"
+                      />
+                      <div className="mt-2 h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200 flex items-center justify-center">
+                        <img src={settingsLogoImage} alt="Shop Logo Preview" className="h-full w-24 sm:w-28 object-cover rounded-xl" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Opening & Closing Hours (Used for ordering availability) */}
+                <div className="space-y-2.5 pt-3 border-t border-gray-100">
+                  <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-1.5">
+                    <Clock className="w-4 h-4 text-[#00A896]" />
+                    <span>Opening & Closing Hours (Order Availability)</span>
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Customers shopping on the app will only be allowed to submit immediate express deliveries during these hours.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Opening Hour
+                      </label>
+                      <input
+                        type="time"
+                        value={settingsOpenTime}
+                        onChange={(e) => setSettingsOpenTime(e.target.value)}
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold focus:outline-none focus:border-[#00A896]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Closing Hour
+                      </label>
+                      <input
+                        type="time"
+                        value={settingsCloseTime}
+                        onChange={(e) => setSettingsCloseTime(e.target.value)}
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold focus:outline-none focus:border-[#00A896]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Immediate Store State
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsIsOpen(!settingsIsOpen)}
+                        className={`w-full py-2.5 px-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                          settingsIsOpen
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}
+                      >
+                        {settingsIsOpen ? '🟢 Accepting Orders (Open)' : '🔴 Temporarily Paused (Closed)'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. MTN MoMo Pay Settings */}
+                <div className="space-y-2.5 pt-3 border-t border-gray-100">
+                  <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-1.5">
+                    <CreditCard className="w-4 h-4 text-[#F06522]" />
+                    <span>MTN MoMo Pay Merchant Settings</span>
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Customers pay directly to this MoMo code during checkout.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        MoMo Pay Merchant Code
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsMomoCode}
+                        onChange={(e) => setSettingsMomoCode(e.target.value)}
+                        placeholder="e.g. 543210"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-extrabold text-[#00A896] focus:outline-none focus:border-[#00A896]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Account Name on MoMo
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsMomoName}
+                        onChange={(e) => setSettingsMomoName(e.target.value)}
+                        placeholder="e.g. FRESH MARKET MUSANZE"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold focus:outline-none focus:border-[#00A896]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Notification Phone for SMS
+                      </label>
+                      <input
+                        type="tel"
+                        value={settingsMomoPhone}
+                        onChange={(e) => setSettingsMomoPhone(e.target.value)}
+                        placeholder="+250 788 123 456"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-semibold focus:outline-none focus:border-[#00A896]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Store Tagline */}
+                  <div className="pt-2">
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Shop Headline / Tagline
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsTagline}
+                      onChange={(e) => setSettingsTagline(e.target.value)}
+                      placeholder="e.g. Fresh products, better life"
+                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-medium focus:outline-none focus:border-[#00A896]"
+                    />
+                  </div>
+                </div>
+
+                {/* Save Button */}
+                <div className="pt-3 border-t border-gray-100 flex justify-end">
+                  <button
+                    type="submit"
+                    className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3 px-6 rounded-2xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Save Shop Settings & MoMo Code</span>
+                  </button>
+                </div>
+
+              </form>
+            </div>
+          )}
+
+        </div>
+
+      </div>
+
+      {/* ========================================================
+          MODAL: ADD / EDIT PRODUCT WITH MEASUREMENT CATEGORY SELECTION
+         ======================================================== */}
+      {(showAddProductModal || editingProduct) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div 
+            className="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl border border-gray-100 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-gray-900">
+                  {editingProduct ? 'Edit Store Product' : 'Add New Product to Fresh Market'}
+                </h3>
+                <p className="text-[11px] text-gray-400">Fill product details, measurement unit, and pricing</p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowAddProductModal(false);
+                  setEditingProduct(null);
+                }}
+                className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProduct} className="space-y-3.5 text-xs">
+              
+              {/* Product Name */}
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Product Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Rwandan Organic Honey 1kg or Kinigi Irish Potatoes"
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                />
+              </div>
+
+              {/* Product Category */}
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Product Category *</label>
+                <select
+                  value={prodCategory}
+                  onChange={(e) => setProdCategory(e.target.value as any)}
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                >
+                  <option value="Vegetables">Vegetables</option>
+                  <option value="Fruits">Fruits</option>
+                  <option value="Grains">Grains</option>
+                  <option value="Pantry">Pantry</option>
+                  <option value="Drinks">Drinks</option>
+                  <option value="Home">Home</option>
+                  <option value="Health">Health</option>
+                  <option value="Fashion">Fashion</option>
+                  <option value="Electronics">Electronics</option>
+                </select>
+              </div>
+
+              {/* ========================================================
+                  STRUCTURED MEASUREMENT CATEGORIES & PRESETS
+                 ======================================================== */}
+              <div className="bg-gray-50/80 p-3 sm:p-3.5 rounded-2xl border border-gray-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-bold text-gray-800">
+                    Measurement Category & Unit *
+                  </label>
+                  <span className="text-[10px] text-gray-400">Pick type then tap unit</span>
+                </div>
+
+                {/* Category Tabs for Measurement */}
+                <div className="flex items-center space-x-1 overflow-x-auto no-scrollbar pb-1">
+                  {MEASUREMENT_CATEGORIES.map((mCat) => (
+                    <button
+                      key={mCat.id}
+                      type="button"
+                      onClick={() => setMeasurementCategory(mCat.id as any)}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        measurementCategory === mCat.id
+                          ? 'bg-[#00A896] text-white shadow-xs'
+                          : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      {mCat.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Predefined Unit Pills */}
+                {measurementCategory !== 'custom' && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {MEASUREMENT_CATEGORIES.find((m) => m.id === measurementCategory)?.units.map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => setProdUnit(u)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          prodUnit === u
+                            ? 'bg-[#00A896] text-white font-bold shadow-xs'
+                            : 'bg-white border border-gray-200 text-gray-700 hover:border-[#00A896]'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Active Unit Input */}
+                <div className="pt-1">
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      required
+                      value={prodUnit}
+                      onChange={(e) => setProdUnit(e.target.value)}
+                      placeholder="e.g. 1 kg, 500 g, 1 basket, 6 pieces"
+                      className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896] font-bold text-gray-900"
+                    />
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg shrink-0">
+                      Unit: {prodUnit || 'Not set'}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Customer pricing view: <strong>{prodSellingPrice ? Number(prodSellingPrice).toLocaleString() + ' RWF' : '0 RWF'}</strong> per <strong>{prodUnit || '1 unit'}</strong>
+                  </p>
+                </div>
+              </div>
+
+              {/* Purchase Price & Selling Price */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">
+                    Purchase Price (Cost)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      required
+                      value={prodPurchasePrice}
+                      onChange={(e) => setProdPurchasePrice(e.target.value)}
+                      placeholder="1000"
+                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-[10px]">RWF</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">
+                    Selling Price (Retail)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      required
+                      value={prodSellingPrice}
+                      onChange={(e) => setProdSellingPrice(e.target.value)}
+                      placeholder="1500"
+                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896] font-bold text-[#00A896]"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-[10px]">RWF</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Stock Quantity & Discount Tag */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Stock Quantity *</label>
+                  <input
+                    type="number"
+                    required
+                    value={prodStock}
+                    onChange={(e) => setProdStock(e.target.value)}
+                    placeholder="50"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Promo Discount Tag</label>
+                  <input
+                    type="text"
+                    value={prodDiscount}
+                    onChange={(e) => setProdDiscount(e.target.value)}
+                    placeholder="e.g. -15% or Hot"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  />
+                </div>
+              </div>
+
+              {/* Clear Image URL & Thumbnail Preview */}
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Product Image URL *</label>
+                <div className="flex space-x-2">
+                  <input
+                    type="url"
+                    required
+                    value={prodImage}
+                    onChange={(e) => setProdImage(e.target.value)}
+                    placeholder="https://images.unsplash.com/..."
+                    className="flex-1 px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  />
+                  <img
+                    src={prodImage}
+                    alt="Preview"
+                    className="w-9 h-9 rounded-xl object-contain bg-gray-100 border border-gray-200 shrink-0"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=100&q=80';
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={prodDescription}
+                  onChange={(e) => setProdDescription(e.target.value)}
+                  placeholder="Tell customers about quality, origin, farm-freshness..."
+                  className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                />
+              </div>
+
+              <div className="flex space-x-2.5 pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddProductModal(false);
+                    setEditingProduct(null);
+                  }}
+                  className="w-1/2 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="w-1/2 py-2.5 rounded-xl bg-[#00A896] hover:bg-[#008B7A] text-white font-bold cursor-pointer shadow-md transition-all active:scale-95"
+                >
+                  {editingProduct ? 'Save Changes' : 'Publish Product'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL: ORDER DETAILS
+         ======================================================== */}
+      {selectedOrderDetails && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div 
+            className="bg-white rounded-3xl max-w-xl w-full p-4 sm:p-6 space-y-4 shadow-2xl border border-gray-100 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold text-gray-900">
+                  Order Details: {selectedOrderDetails.orderNumber}
+                </h3>
+                <p className="text-xs text-gray-400">Placed {selectedOrderDetails.placedTime}</p>
+              </div>
+              <button
+                onClick={() => setSelectedOrderDetails(null)}
+                className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Customer Details Box */}
+            <div className="bg-[#E6F7F5]/40 border border-[#00A896]/20 p-3.5 rounded-2xl space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#00A896] uppercase text-[10px] tracking-wider">Customer Information</span>
+                <a
+                  href={`tel:${selectedOrderDetails.customerPhone}`}
+                  className="inline-flex items-center space-x-1 bg-[#00A896] text-white px-2.5 py-1 rounded-xl font-bold cursor-pointer hover:bg-[#008B7A]"
+                >
+                  <Phone className="w-3 h-3" />
+                  <span>Call Client</span>
+                </a>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-gray-800">
+                <div>
+                  <span className="text-gray-400 text-[10px]">Client Name:</span>
+                  <div className="font-bold">{selectedOrderDetails.customerName}</div>
+                </div>
+                <div>
+                  <span className="text-gray-400 text-[10px]">Phone Number:</span>
+                  <div className="font-semibold">{selectedOrderDetails.customerPhone}</div>
+                </div>
+              </div>
+              <div>
+                <span className="text-gray-400 text-[10px]">Delivery Location:</span>
+                <div className="font-medium text-gray-700 flex items-center space-x-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#00A896] shrink-0" />
+                  <span>{selectedOrderDetails.deliveryAddress}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Rider Details Box */}
+            <div className="bg-blue-50/50 border border-blue-100 p-3.5 rounded-2xl space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-blue-700 uppercase text-[10px] tracking-wider">Assigned Motorcycle Rider</span>
+                {selectedOrderDetails.rider && (
+                  <a
+                    href={`tel:${selectedOrderDetails.rider.phone}`}
+                    className="inline-flex items-center space-x-1 bg-blue-600 text-white px-2.5 py-1 rounded-xl font-bold cursor-pointer hover:bg-blue-700"
+                  >
+                    <Phone className="w-3 h-3" />
+                    <span>Call Rider</span>
+                  </a>
+                )}
+              </div>
+              {selectedOrderDetails.rider ? (
+                <div className="grid grid-cols-2 gap-2 text-gray-800">
+                  <div>
+                    <span className="text-gray-400 text-[10px]">Rider Name:</span>
+                    <div className="font-bold">{selectedOrderDetails.rider.name}</div>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-[10px]">Plate Number:</span>
+                    <div className="font-semibold">{selectedOrderDetails.rider.motorcyclePlate}</div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-gray-400 italic">No rider assigned yet. Platform will auto-dispatch on preparation.</p>
+              )}
+            </div>
+
+            {/* Order Items Table */}
+            <div className="space-y-2 text-xs">
+              <div className="font-bold text-gray-900">Purchased Items</div>
+              <div className="border border-gray-100 rounded-2xl overflow-hidden divide-y divide-gray-50">
+                {selectedOrderDetails.items.map((item, idx) => (
+                  <div key={idx} className="p-2.5 flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <img src={item.product.image} alt={item.product.name} className="w-8 h-8 rounded-lg object-contain bg-gray-50" />
+                      <div>
+                        <div className="font-bold text-gray-800">{item.product.name}</div>
+                        <div className="text-[10px] text-gray-400">{item.product.unit || '1 unit'} · {item.quantity} qty</div>
+                      </div>
+                    </div>
+                    <div className="font-extrabold text-gray-900">
+                      {(item.price * item.quantity).toLocaleString()} RWF
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Price Breakdown */}
+              <div className="p-3 bg-gray-50 rounded-2xl space-y-1 text-xs">
+                <div className="flex justify-between text-gray-500">
+                  <span>Items Subtotal</span>
+                  <span className="font-semibold text-gray-800">{selectedOrderDetails.itemsSubtotal.toLocaleString()} RWF</span>
+                </div>
+                <div className="flex justify-between text-gray-500">
+                  <span>Rider Delivery Fee</span>
+                  <span className="font-semibold text-gray-800">{selectedOrderDetails.deliveryFee.toLocaleString()} RWF</span>
+                </div>
+                <div className="flex justify-between font-extrabold text-gray-900 text-sm pt-1 border-t border-gray-200">
+                  <span>Total Order Amount</span>
+                  <span className="text-[#00A896]">{selectedOrderDetails.totalPrice.toLocaleString()} RWF</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Clickable Payment Proof Box */}
+            <div className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50/50 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-amber-800 uppercase text-[10px] tracking-wider">MoMo Payment Proof</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  selectedOrderDetails.paymentStatus === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {selectedOrderDetails.paymentStatus}
+                </span>
+              </div>
+
+              {selectedOrderDetails.paymentProofUrl ? (
+                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-amber-100">
+                  <div className="flex items-center space-x-2">
+                    <img 
+                      src={selectedOrderDetails.paymentProofUrl} 
+                      alt="Proof Screenshot" 
+                      className="w-10 h-10 rounded-lg object-cover border border-gray-200 cursor-pointer"
+                      onClick={() => setPreviewProofModalUrl(selectedOrderDetails.paymentProofUrl!)}
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-gray-900">Customer Proof Screenshot</div>
+                      <div className="text-[10px] text-gray-400">Tap to expand and inspect transaction</div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => setPreviewProofModalUrl(selectedOrderDetails.paymentProofUrl!)}
+                    className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-bold rounded-lg cursor-pointer"
+                  >
+                    View Proof
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500 italic">No payment proof uploaded yet by client.</p>
+              )}
+
+              {/* Action button to mark paid if pending */}
+              {selectedOrderDetails.paymentStatus !== 'Paid' && (
+                <button
+                  onClick={() => {
+                    markOrderPaid(selectedOrderDetails.id);
+                    setSelectedOrderDetails({ ...selectedOrderDetails, paymentStatus: 'Paid' });
+                  }}
+                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center space-x-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Verify & Mark Order as Paid</span>
+                </button>
+              )}
+            </div>
+
+            {/* Order Action Buttons: Advance, Complete, Cancel */}
+            <div className="space-y-2 pt-2 border-t border-gray-100">
+              <div className="text-xs font-bold text-gray-700">Order Actions</div>
+              <div className="flex flex-wrap gap-2">
+                {selectedOrderDetails.status === 'Received' && (
+                  <button
+                    onClick={() => {
+                      updateOrderStatus(selectedOrderDetails.id, 'Accepted');
+                      setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Accepted' });
+                    }}
+                    className="flex-1 py-2.5 px-3 bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Accept Order
+                  </button>
+                )}
+
+                {(selectedOrderDetails.status === 'Accepted' || selectedOrderDetails.status === 'Received') && (
+                  <button
+                    onClick={() => {
+                      updateOrderStatus(selectedOrderDetails.id, 'Preparing');
+                      setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Preparing' });
+                    }}
+                    className="flex-1 py-2.5 px-3 bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Start Preparing
+                  </button>
+                )}
+
+                {selectedOrderDetails.status === 'Preparing' && (
+                  <button
+                    onClick={() => {
+                      updateOrderStatus(selectedOrderDetails.id, 'Rider assigned');
+                      setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Rider assigned' });
+                    }}
+                    className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Handover to Rider
+                  </button>
+                )}
+
+                {selectedOrderDetails.status !== 'Delivered' && selectedOrderDetails.status !== 'Cancelled' && (
+                  <button
+                    onClick={() => {
+                      updateOrderStatus(selectedOrderDetails.id, 'Delivered');
+                      setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Delivered', paymentStatus: 'Paid' });
+                      showToast(`Order ${selectedOrderDetails.orderNumber} successfully completed!`, 'success');
+                    }}
+                    className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center space-x-1"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Complete Order (Delivered)</span>
+                  </button>
+                )}
+
+                {selectedOrderDetails.status !== 'Cancelled' && selectedOrderDetails.status !== 'Delivered' && (
+                  <button
+                    onClick={() => {
+                      if (window.confirm('Cancel this order?')) {
+                        cancelOrder(selectedOrderDetails.id);
+                        setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Cancelled' });
+                      }
+                    }}
+                    className="py-2.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL: CLICKABLE PAYMENT PROOF ENLARGED PREVIEW
+         ======================================================== */}
+      {previewProofModalUrl && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setPreviewProofModalUrl(null)}
+        >
+          <div 
+            className="bg-white rounded-3xl max-w-md w-full p-4 sm:p-5 space-y-3 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+              <div>
+                <h4 className="text-sm font-bold text-gray-900">MoMo Payment Receipt Screenshot</h4>
+                <p className="text-[11px] text-gray-500">Verified Mobile Money transfer proof</p>
+              </div>
+              <button
+                onClick={() => setPreviewProofModalUrl(null)}
+                className="p-1 rounded-full hover:bg-gray-100 text-gray-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl overflow-hidden border border-gray-200 bg-black/5 flex items-center justify-center max-h-[60vh]">
+              <img
+                src={previewProofModalUrl}
+                alt="Payment Proof"
+                className="w-full h-auto object-contain max-h-[60vh]"
+              />
+            </div>
+
+            <div className="p-3 bg-[#E6F7F5] rounded-2xl text-xs space-y-1">
+              <div className="flex justify-between font-bold text-gray-800">
+                <span>Payment Mode:</span>
+                <span className="text-[#00A896]">MTN MoMo Rwanda</span>
+              </div>
+              <div className="flex justify-between text-gray-600 text-[11px]">
+                <span>Status:</span>
+                <span className="font-semibold text-emerald-700">Transaction Confirmed</span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setPreviewProofModalUrl(null)}
+              className="w-full py-2.5 bg-[#00A896] text-white font-bold rounded-xl text-xs cursor-pointer"
+            >
+              Close Preview
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          SELLER MOBILE BOTTOM NAVIGATION BAR (FIXED BOTTOM DOCK)
+          Mirrors the client bottom navigation experience for phone sellers.
+         ======================================================== */}
+      <nav aria-label="Seller Navigation" className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200/80 px-2 py-1.5 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] lg:hidden">
+        <div className="flex items-center justify-around max-w-md mx-auto">
+          {/* Overview */}
+          <button
+            onClick={() => {
+              setActiveTab('overview');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer ${
+              activeTab === 'overview'
+                ? 'text-[#056B4E] font-bold'
+                : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <LayoutDashboard className={`w-5 h-5 transition-transform ${activeTab === 'overview' ? 'scale-110 text-[#056B4E]' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Overview</span>
+          </button>
+
+          {/* Products */}
+          <button
+            onClick={() => {
+              setActiveTab('products');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer relative ${
+              activeTab === 'products'
+                ? 'text-[#056B4E] font-bold'
+                : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <div className="relative">
+              <ShoppingBag className={`w-5 h-5 transition-transform ${activeTab === 'products' ? 'scale-110 text-[#056B4E]' : ''}`} />
+              <span className="absolute -top-1 -right-2 bg-emerald-100 text-[#056B4E] text-[9px] font-bold px-1 rounded-full border border-emerald-200">
+                {sellerProducts.length}
+              </span>
+            </div>
+            <span className="text-[10px] mt-1 tracking-tight">Products</span>
+          </button>
+
+          {/* Orders */}
+          <button
+            onClick={() => {
+              setActiveTab('orders');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer relative ${
+              activeTab === 'orders'
+                ? 'text-[#056B4E] font-bold'
+                : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <div className="relative">
+              <Clock className={`w-5 h-5 transition-transform ${activeTab === 'orders' ? 'scale-110 text-[#056B4E]' : ''}`} />
+              {pendingOrders.length > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 bg-[#F06522] text-white text-[9px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center animate-pulse">
+                  {pendingOrders.length}
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] mt-1 tracking-tight">Orders</span>
+          </button>
+
+          {/* Wholesale */}
+          <button
+            onClick={() => {
+              setActiveTab('wholesale');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer ${
+              activeTab === 'wholesale'
+                ? 'text-[#056B4E] font-bold'
+                : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <CreditCard className={`w-5 h-5 transition-transform ${activeTab === 'wholesale' ? 'scale-110 text-[#056B4E]' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Wholesale</span>
+          </button>
+
+          {/* Settings */}
+          <button
+            onClick={() => {
+              setActiveTab('settings');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer ${
+              activeTab === 'settings'
+                ? 'text-[#056B4E] font-bold'
+                : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <Settings className={`w-5 h-5 transition-transform ${activeTab === 'settings' ? 'scale-110 text-[#056B4E]' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Settings</span>
+          </button>
+        </div>
+      </nav>
+
+    </div>
+  );
+};

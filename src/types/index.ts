@@ -1,0 +1,185 @@
+export interface Product {
+  id: string;
+  name: string;
+  category: 'Vegetables' | 'Fruits' | 'Grains' | 'Pantry' | 'Fashion' | 'Electronics' | 'Health' | 'Home' | 'Beauty' | 'Drinks';
+  price: number; // Selling price in RWF
+  purchasePrice?: number; // Cost price in RWF
+  stock: number;
+  unit?: string;
+  shopId: string;
+  shopName: string;
+  image: string;
+  imageLetter?: string;
+  gradient?: string;
+  status: 'Enabled' | 'Disabled';
+  discount?: string;
+  description?: string;
+  rating?: number;
+  reviewsCount?: number;
+  isPopular?: boolean;
+}
+
+export interface Shop {
+  id: string;
+  name: string;
+  tagline?: string;
+  letter: string;
+  image: string;
+  bannerImage?: string;
+  gradient: string;
+  location: string;
+  district: string;
+  category: string;
+  rating: number;
+  reviewsCount: number;
+  openHours: string;
+  openTime?: string; // e.g. "07:00"
+  closeTime?: string; // e.g. "21:00"
+  isOpen?: boolean;
+  momoCode?: string; // e.g. "543210"
+  momoName?: string; // e.g. "FRESH MARKET MUSANZE"
+  momoPhone?: string; // e.g. "+250 788 123 456"
+  promoBadge?: string;
+  status: 'Active' | 'Pending' | 'Suspended';
+  productsCount: number;
+  phone: string;
+  isVerified?: boolean;
+}
+
+export interface ShopNotification {
+  id: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  type: 'order' | 'payment' | 'stock' | 'system';
+  read: boolean;
+  orderId?: string;
+}
+
+export interface RiderDocument {
+  title: string;
+  type: 'nationalId' | 'drivingLicense' | 'policeClearance' | 'insurance' | 'bikeRegistration';
+  documentNumber: string;
+  issueDate: string;
+  expiryDate?: string;
+  status: 'Verified' | 'Pending Verification' | 'Expired';
+  fileUrl: string;
+}
+
+export interface Rider {
+  id: string;
+  name: string;
+  letter: string;
+  motorcyclePlate: string;
+  rating: number;
+  tripsCount: number;
+  status: 'Active' | 'On Delivery' | 'Offline';
+  phone: string;
+  isVerified: boolean;
+  image?: string;
+  walletBalance: number;
+  totalEarnings: number;
+  applicationStatus: 'Approved' | 'Pending' | 'Rejected';
+  joinedDate: string;
+  nationalIdNumber?: string;
+  documents?: RiderDocument[];
+}
+
+export interface RiderWithdrawalRequest {
+  id: string;
+  riderId: string;
+  riderName: string;
+  riderPhone: string;
+  amount: number;
+  momoNumber: string;
+  requestedAt: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  proofUrl?: string;
+  transactionRef?: string;
+  processedAt?: string;
+}
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'Super Admin' | 'Dispatcher' | 'Support Agent' | 'Operations Lead' | 'Finance Auditor';
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+  lastLogin?: string;
+}
+
+export interface MarketplaceAd {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  imageUrl: string;
+  targetType: 'shop' | 'category' | 'external';
+  targetValue: string;
+  active: boolean;
+  clicks: number;
+}
+
+export type OrderStatus = 'Received' | 'Accepted' | 'Preparing' | 'Rider assigned' | 'Picked up' | 'Delivered' | 'Cancelled';
+
+export interface OrderItem {
+  product: Product;
+  quantity: number;
+  price: number;
+}
+
+export type CartItem = OrderItem;
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  shopId: string;
+  shopName: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  items: OrderItem[];
+  itemsSubtotal: number;
+  deliveryFee: number;
+  totalPrice: number;
+  placedTime: string;
+  status: OrderStatus;
+  paymentStatus: 'Not paid' | 'Pending verification' | 'Paid' | 'Refunded';
+  paymentProofUrl?: string;
+  rider?: Rider;
+}
+
+export interface WholesaleAccount {
+  id: string;
+  customerName: string;
+  shopId: string;
+  purchasesRecorded: number;
+  paymentsRecorded: number;
+  outstandingBalance: number;
+  approvedCreditLimit: number;
+  dueDate: string;
+  status: 'Good standing' | 'Payment due' | 'Overdue';
+}
+
+export interface DeliveryRuleConfig {
+  salesCommissionPercent: number;
+  deliveryBaseFee: number;
+  ratePerKm: number;
+  ratePerKg: number;
+}
+
+export type UserRole = 'client' | 'seller' | 'admin';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  avatar?: string;
+  shopId?: string;
+  shopName?: string;
+}
+

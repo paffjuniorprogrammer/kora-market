@@ -1,0 +1,458 @@
+import React, { useState } from 'react';
+import { useMarketplace } from '../context/MarketplaceContext';
+import { 
+  ShoppingCart, 
+  Menu, 
+  X, 
+  MapPin, 
+  ChevronDown, 
+  Search, 
+  Home, 
+  Store, 
+  Bike, 
+  Flame, 
+  Briefcase, 
+  ShoppingBag,
+  User as UserIcon,
+  LogOut,
+  ShieldCheck,
+  Check
+} from 'lucide-react';
+
+export const Header: React.FC = () => {
+  const { 
+    currentPage, 
+    setCurrentPage, 
+    cartTotalCount, 
+    setIsCartOpen,
+    selectedLocation,
+    setSelectedLocation,
+    globalSearch,
+    setGlobalSearch,
+    currentUser,
+    openLoginModal,
+    logoutUser,
+    switchPortal
+  } = useMarketplace();
+
+  const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const locations = [
+    'Musanze, Rwanda',
+    'Kigali (Kimironko)',
+    'Kigali (Nyarugenge)',
+    'Kigali (Remera)',
+    'Rubavu, Rwanda',
+    'Huye, Rwanda'
+  ];
+
+  const handleNav = (page: any) => {
+    setCurrentPage(page);
+    setMobileMenuOpen(false);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentPage !== 'shops') {
+      setCurrentPage('shops');
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-40 bg-white shadow-xs">
+      {/* Top Announcement Bar (Express delivery info, without fake phone toggle) */}
+      <div className="bg-[#E6F7F5] border-b border-[#00A896]/20 px-3 sm:px-4 py-1.5 text-[11px] text-[#007A6D] font-medium flex items-center justify-between">
+        <div className="flex items-center space-x-2 truncate mx-auto sm:mx-0">
+          <span className="flex h-2 w-2 rounded-full bg-[#00A896] animate-pulse shrink-0"></span>
+          <span className="truncate">🇷🇼 <strong>Kora Market</strong>: Express motorcycle delivery across Musanze & Kigali · Supporting local Rwandan shops</span>
+        </div>
+
+        {/* Quick Portal Switcher for Testing/Dev on Desktop */}
+        <div className="hidden lg:flex items-center space-x-3 text-[11px] shrink-0 font-semibold">
+          <span className="text-gray-400">Portal:</span>
+          <button
+            onClick={() => switchPortal('client')}
+            className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+              currentUser?.role === 'client' ? 'bg-[#00A896] text-white font-bold' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            Client
+          </button>
+          <button
+            onClick={() => switchPortal('seller')}
+            className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+              currentUser?.role === 'seller' ? 'bg-[#028090] text-white font-bold' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            Shop Dashboard
+          </button>
+          <button
+            onClick={() => switchPortal('admin')}
+            className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+              currentUser?.role === 'admin' ? 'bg-[#4C1D95] text-white font-bold' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            Super Admin
+          </button>
+        </div>
+      </div>
+
+      {/* Main Top Header matching KORA MARKET Branding */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3">
+        <div className="flex items-center justify-between gap-2.5 sm:gap-6">
+          
+          {/* Logo */}
+          <button 
+            onClick={() => handleNav('home')}
+            className="flex items-center space-x-2 text-left group cursor-pointer shrink-0"
+          >
+            <div className="relative flex items-center">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-[#00A896] to-[#028090] flex items-center justify-center text-white shadow-sm shadow-[#00A896]/20 group-hover:scale-105 transition-transform">
+                <ShoppingBag className="w-5 h-5 text-white" />
+              </div>
+              <div className="absolute -left-1.5 top-2 flex flex-col space-y-1">
+                <span className="w-1.5 h-0.5 bg-[#00A896] rounded-full"></span>
+                <span className="w-2.5 h-0.5 bg-[#028090] rounded-full"></span>
+                <span className="w-1.5 h-0.5 bg-[#00A896] rounded-full"></span>
+              </div>
+            </div>
+
+            <div className="leading-none">
+              <div className="text-lg sm:text-2xl font-black tracking-tight text-[#008B7A] flex items-center">
+                <span>KORA</span>
+              </div>
+              <div className="text-[10px] sm:text-xs font-extrabold tracking-wider text-[#0F172A] -mt-0.5">
+                MARKET
+              </div>
+            </div>
+          </button>
+
+          {/* Location Selector (e.g. Musanze, Rwanda) */}
+          <div className="relative hidden md:block shrink-0">
+            <button
+              onClick={() => setLocationDropdownOpen(!locationDropdownOpen)}
+              className="flex items-center space-x-1.5 px-3 py-2 bg-gray-50 hover:bg-gray-100 border border-gray-200/80 rounded-full text-xs font-semibold text-gray-800 transition-colors cursor-pointer"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#00A896]" />
+              <span>{selectedLocation}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+            </button>
+
+            {locationDropdownOpen && (
+              <div className="absolute left-0 mt-1.5 w-48 bg-white border border-gray-100 rounded-2xl shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div className="px-3 py-1 text-[10px] uppercase font-bold text-gray-400 tracking-wider">
+                  Delivery Location
+                </div>
+                {locations.map((loc) => (
+                  <button
+                    key={loc}
+                    onClick={() => {
+                      setSelectedLocation(loc);
+                      setLocationDropdownOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-center justify-between ${
+                      selectedLocation === loc
+                        ? 'bg-[#E6F7F5] text-[#00A896] font-bold'
+                        : 'text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span>{loc}</span>
+                    {selectedLocation === loc && <Check className="w-3.5 h-3.5 text-[#00A896]" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Search Input for Desktop & Tablet */}
+          <form 
+            onSubmit={handleSearchSubmit} 
+            className="flex-1 max-w-xl hidden sm:block"
+          >
+            <div className="relative flex items-center">
+              <Search className="w-4 h-4 text-gray-400 absolute left-4 pointer-events-none" />
+              <input
+                type="text"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Search fresh groceries, shops, tech, clothes..."
+                className="w-full pl-11 pr-4 py-2.5 bg-[#F1F5F9]/80 hover:bg-[#F1F5F9] focus:bg-white border border-transparent focus:border-[#00A896] rounded-full text-xs sm:text-sm text-gray-800 placeholder-gray-400 outline-none transition-all shadow-inner"
+              />
+            </div>
+          </form>
+
+          {/* Right Action buttons: Account / Login, Cart, Mobile Menu */}
+          <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
+            
+            {/* Account / Login Trigger */}
+            <div className="relative">
+              {currentUser ? (
+                <button
+                  onClick={() => setUserMenuOpen(!userMenuOpen)}
+                  className="flex items-center space-x-2 px-2.5 py-1.5 rounded-full hover:bg-gray-100 transition-colors cursor-pointer text-left"
+                >
+                  <img
+                    src={currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80'}
+                    alt={currentUser.name}
+                    className="w-7 h-7 rounded-full object-cover ring-2 ring-[#00A896]/30"
+                  />
+                  <div className="hidden lg:block leading-tight">
+                    <div className="text-xs font-bold text-gray-800 truncate max-w-[100px]">
+                      {currentUser.name}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[#00A896] uppercase">
+                      {currentUser.role === 'client' ? 'Shopper' : currentUser.role === 'seller' ? 'Shop Owner' : 'Super Admin'}
+                    </div>
+                  </div>
+                  <ChevronDown className="w-3.5 h-3.5 text-gray-400 hidden lg:block" />
+                </button>
+              ) : (
+                <button
+                  onClick={() => openLoginModal()}
+                  className="text-xs font-bold text-gray-700 hover:text-[#00A896] px-3 py-2 transition-colors cursor-pointer flex items-center space-x-1"
+                >
+                  <UserIcon className="w-4 h-4 text-gray-500" />
+                  <span className="hidden sm:inline">Sign In</span>
+                </button>
+              )}
+
+              {/* User Dropdown */}
+              {userMenuOpen && currentUser && (
+                <div 
+                  className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-50 animate-in fade-in zoom-in-95 duration-100"
+                  onClick={() => setUserMenuOpen(false)}
+                >
+                  <div className="px-4 py-2 border-b border-gray-100">
+                    <p className="text-xs font-bold text-gray-900">{currentUser.name}</p>
+                    <p className="text-[11px] text-gray-500 truncate">{currentUser.email}</p>
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#E6F7F5] text-[#00A896]">
+                      {currentUser.role === 'client' ? 'Customer Account' : currentUser.role === 'seller' ? 'Shop Merchant' : 'Platform Admin'}
+                    </span>
+                  </div>
+
+                  <div className="py-1">
+                    <button
+                      onClick={() => handleNav('orders')}
+                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                    >
+                      <Bike className="w-3.5 h-3.5 text-[#00A896]" />
+                      <span>My Orders & Live Tracking</span>
+                    </button>
+
+                    <button
+                      onClick={() => openLoginModal('seller')}
+                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                    >
+                      <Store className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Shop Dashboard Portal</span>
+                    </button>
+
+                    <button
+                      onClick={() => openLoginModal('admin')}
+                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                      <span>Super Admin Portal</span>
+                    </button>
+                  </div>
+
+                  <div className="border-t border-gray-100 pt-1">
+                    <button
+                      onClick={logoutUser}
+                      className="w-full text-left px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center space-x-2 font-semibold"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* "Become a Seller" Button */}
+            <button
+              onClick={() => openLoginModal('seller')}
+              className="bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold px-3.5 py-2 rounded-full transition-all shadow-xs hover:shadow-md cursor-pointer active:scale-95 hidden md:flex items-center space-x-1"
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>Sell on Kora</span>
+            </button>
+
+            {/* Shopping Cart Button */}
+            <button
+              onClick={() => setIsCartOpen(true)}
+              className="relative p-2 text-gray-700 hover:text-[#00A896] hover:bg-gray-50 rounded-full transition-colors cursor-pointer"
+              title="Shopping Cart"
+            >
+              <ShoppingCart className="w-5 h-5 text-gray-700" />
+              {cartTotalCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 bg-[#EF4444] text-white text-[10px] font-extrabold rounded-full w-4 h-4 flex items-center justify-center ring-2 ring-white animate-in zoom-in-50 duration-150">
+                  {cartTotalCount}
+                </span>
+              )}
+            </button>
+
+            {/* Mobile Hamburger toggle */}
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="sm:hidden p-1.5 text-gray-700 hover:text-[#00A896] rounded-lg cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            </button>
+          </div>
+
+        </div>
+
+        {/* Mobile Search Bar visible on phone screens */}
+        <div className="mt-2 sm:hidden">
+          <form onSubmit={handleSearchSubmit} className="relative flex items-center">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 pointer-events-none" />
+            <input
+              type="text"
+              value={globalSearch}
+              onChange={(e) => setGlobalSearch(e.target.value)}
+              placeholder="Search products, groceries, shops..."
+              className="w-full pl-9 pr-3.5 py-2 bg-[#F1F5F9] focus:bg-white border border-transparent focus:border-[#00A896] rounded-full text-xs text-gray-800 placeholder-gray-400 outline-none transition-all shadow-inner"
+            />
+          </form>
+        </div>
+      </div>
+
+      {/* Client Sub-Navigation Bar (Teal Bar) */}
+      <div className="bg-[#00A896] text-white text-xs font-medium">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center space-x-1 sm:space-x-3 h-10 overflow-x-auto no-scrollbar">
+            
+            {/* All Categories Button */}
+            <button
+              onClick={() => handleNav('shops')}
+              className="flex items-center space-x-1.5 bg-[#008B7A] hover:bg-[#007A6D] text-white px-3 py-1.5 rounded-lg font-bold shrink-0 cursor-pointer transition-colors"
+            >
+              <Menu className="w-3.5 h-3.5" />
+              <span>All Categories</span>
+              <ChevronDown className="w-3 h-3 opacity-80" />
+            </button>
+
+            {/* Nav items for Client */}
+            <button
+              onClick={() => handleNav('home')}
+              className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+                currentPage === 'home'
+                  ? 'bg-white text-[#00A896] font-bold shadow-xs'
+                  : 'text-white/90 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Home</span>
+            </button>
+
+            <button
+              onClick={() => handleNav('shops')}
+              className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+                currentPage === 'shops'
+                  ? 'bg-white text-[#00A896] font-bold shadow-xs'
+                  : 'text-white/90 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>Explore Shops</span>
+            </button>
+
+            <button
+              onClick={() => handleNav('orders')}
+              className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+                currentPage === 'orders'
+                  ? 'bg-white text-[#00A896] font-bold shadow-xs'
+                  : 'text-white/90 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Bike className="w-3.5 h-3.5" />
+              <span>Live Delivery Tracking</span>
+            </button>
+
+            <button
+              onClick={() => {
+                handleNav('home');
+                setTimeout(() => {
+                  document.getElementById('popular-section')?.scrollIntoView({ behavior: 'smooth' });
+                }, 100);
+              }}
+              className="flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 text-white/90 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <Flame className="w-3.5 h-3.5 text-amber-300" />
+              <span>Hot Deals</span>
+              <span className="bg-[#EF4444] text-white text-[9px] font-extrabold px-1 rounded-full">
+                Hot
+              </span>
+            </button>
+
+            {/* Subtle Seller link for vendors */}
+            <button
+              onClick={() => openLoginModal('seller')}
+              className="flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 text-white/80 hover:text-white hover:bg-white/10 cursor-pointer ml-auto"
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>Shop Owner Portal</span>
+            </button>
+
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Drawer Menu */}
+      {mobileMenuOpen && (
+        <div className="sm:hidden bg-white border-b border-gray-200 px-4 py-4 space-y-2 animate-in slide-in-from-top-2 duration-150">
+          <div className="pb-2 border-b border-gray-100 flex items-center justify-between">
+            <span className="text-xs font-bold text-gray-500">Delivery Location:</span>
+            <span className="text-xs font-semibold text-[#00A896]">{selectedLocation}</span>
+          </div>
+
+          <button
+            onClick={() => handleNav('home')}
+            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${currentPage === 'home' ? 'bg-[#E6F7F5] text-[#00A896]' : 'text-gray-700'}`}
+          >
+            🏠 Home Marketplace
+          </button>
+          <button
+            onClick={() => handleNav('shops')}
+            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${currentPage === 'shops' ? 'bg-[#E6F7F5] text-[#00A896]' : 'text-gray-700'}`}
+          >
+            🏪 Explore Verified Shops
+          </button>
+          <button
+            onClick={() => handleNav('orders')}
+            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${currentPage === 'orders' ? 'bg-[#E6F7F5] text-[#00A896]' : 'text-gray-700'}`}
+          >
+            🛵 Live Order & Rider Tracking
+          </button>
+          
+          <div className="pt-2 border-t border-gray-100 space-y-1">
+            <div className="text-[10px] uppercase font-bold text-gray-400 px-3">
+              Switch Account / Portals
+            </div>
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openLoginModal('seller');
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50"
+            >
+              🏪 Access Shop Dashboard
+            </button>
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openLoginModal('admin');
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-purple-700 bg-purple-50"
+            >
+              🛡️ Access Super Admin Portal
+            </button>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+};
