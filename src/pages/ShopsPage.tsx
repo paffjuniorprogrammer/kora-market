@@ -35,11 +35,11 @@ export const ShopsPage: React.FC = () => {
         <div className="flex items-center space-x-2">
           <span className="w-1.5 h-6 bg-[#00A896] rounded-full"></span>
           <h1 className="text-2xl sm:text-3xl font-black text-[#0F172A] tracking-tight">
-            Explore Verified Shops
+            Verified Shops in Rwanda
           </h1>
         </div>
         <p className="text-xs sm:text-sm text-gray-500">
-          Discover local registered shops in Musanze, Kigali, and across Rwanda. Pick one to see its products and prices.
+          Musanze & Kigali local verified merchants and supermarkets
         </p>
       </div>
 

@@ -21,7 +21,7 @@ const MarketplaceApp: React.FC = () => {
   const isClientInterface = !isSellerPortal && !isAdminPortal;
 
   return (
-    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-between selection:bg-[#00A896]/20 font-sans antialiased text-gray-900 overflow-x-hidden">
+    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-between selection:bg-[#00A896]/20 font-sans antialiased text-gray-900 overflow-x-clip">
       
       {/* Main Client Navigation Header (visible on client pages) */}
       {isClientInterface && <Header />}

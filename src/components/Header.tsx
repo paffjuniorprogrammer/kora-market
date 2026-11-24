@@ -16,7 +16,8 @@ import {
   User as UserIcon,
   LogOut,
   ShieldCheck,
-  Check
+  Check,
+  ChevronRight
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -401,57 +402,130 @@ export const Header: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Drawer Menu */}
+      {/* Mobile Drawer Menu (Redesigned with SaaS Emerald Styling & Click-Outside) */}
       {mobileMenuOpen && (
-        <div className="sm:hidden bg-white border-b border-gray-200 px-4 py-4 space-y-2 animate-in slide-in-from-top-2 duration-150">
-          <div className="pb-2 border-b border-gray-100 flex items-center justify-between">
-            <span className="text-xs font-bold text-gray-500">Delivery Location:</span>
-            <span className="text-xs font-semibold text-[#00A896]">{selectedLocation}</span>
-          </div>
-
-          <button
-            onClick={() => handleNav('home')}
-            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${currentPage === 'home' ? 'bg-[#E6F7F5] text-[#00A896]' : 'text-gray-700'}`}
-          >
-            🏠 Home Marketplace
-          </button>
-          <button
-            onClick={() => handleNav('shops')}
-            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${currentPage === 'shops' ? 'bg-[#E6F7F5] text-[#00A896]' : 'text-gray-700'}`}
-          >
-            🏪 Explore Verified Shops
-          </button>
-          <button
-            onClick={() => handleNav('orders')}
-            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold ${currentPage === 'orders' ? 'bg-[#E6F7F5] text-[#00A896]' : 'text-gray-700'}`}
-          >
-            🛵 Live Order & Rider Tracking
-          </button>
-          
-          <div className="pt-2 border-t border-gray-100 space-y-1">
-            <div className="text-[10px] uppercase font-bold text-gray-400 px-3">
-              Switch Account / Portals
+        <>
+          <div 
+            className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] sm:hidden animate-in fade-in duration-150"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="sm:hidden absolute top-full left-0 right-0 z-50 bg-white border-b border-gray-100 shadow-2xl px-4 py-4 space-y-3 animate-in slide-in-from-top-2 duration-150 rounded-b-3xl">
+            
+            {/* Delivery Location Header Pill */}
+            <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-between">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#E6F7F5] text-[#00A896] flex items-center justify-center shadow-xs">
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-gray-400">Delivery Location</div>
+                  <div className="text-xs font-bold text-gray-900">{selectedLocation}</div>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-[#00A896] bg-[#E6F7F5] px-2.5 py-1 rounded-full border border-[#00A896]/20">
+                ● Live Active
+              </span>
             </div>
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                openLoginModal('seller');
-              }}
-              className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50"
-            >
-              🏪 Access Shop Dashboard
-            </button>
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                openLoginModal('admin');
-              }}
-              className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-purple-700 bg-purple-50"
-            >
-              🛡️ Access Super Admin Portal
-            </button>
+
+            {/* Navigation Buttons (Sleek Icon Containers, Zero Emojis) */}
+            <div className="space-y-1.5">
+              <button
+                onClick={() => handleNav('home')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                  currentPage === 'home'
+                    ? 'bg-[#056B4E] text-white shadow-xs'
+                    : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+                    currentPage === 'home' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
+                  }`}>
+                    <Home className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Home Marketplace</span>
+                </div>
+                <ChevronRight className={`w-4 h-4 ${currentPage === 'home' ? 'text-white' : 'text-gray-300'}`} />
+              </button>
+
+              <button
+                onClick={() => handleNav('shops')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                  currentPage === 'shops'
+                    ? 'bg-[#056B4E] text-white shadow-xs'
+                    : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+                    currentPage === 'shops' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
+                  }`}>
+                    <Store className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Explore Verified Shops</span>
+                </div>
+                <ChevronRight className={`w-4 h-4 ${currentPage === 'shops' ? 'text-white' : 'text-gray-300'}`} />
+              </button>
+
+              <button
+                onClick={() => handleNav('orders')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                  currentPage === 'orders'
+                    ? 'bg-[#056B4E] text-white shadow-xs'
+                    : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+                    currentPage === 'orders' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
+                  }`}>
+                    <Bike className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Orders & Rider Tracking</span>
+                </div>
+                <ChevronRight className={`w-4 h-4 ${currentPage === 'orders' ? 'text-white' : 'text-gray-300'}`} />
+              </button>
+            </div>
+            
+            {/* Portals & Management Cards */}
+            <div className="pt-2 border-t border-gray-100 space-y-2">
+              <div className="text-[10px] uppercase font-black text-gray-400 tracking-wider px-1">
+                Portals & Management
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openLoginModal('seller');
+                  }}
+                  className="p-3 rounded-2xl text-left bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-100 transition-colors cursor-pointer space-y-1.5"
+                >
+                  <div className="w-7 h-7 rounded-xl bg-[#056B4E] text-white flex items-center justify-center shadow-xs">
+                    <Store className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="text-xs font-bold text-gray-900 leading-tight">Shop Portal</div>
+                  <div className="text-[10px] text-gray-500">Merchant Dashboard</div>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openLoginModal('admin');
+                  }}
+                  className="p-3 rounded-2xl text-left bg-purple-50/70 hover:bg-purple-50 border border-purple-100 transition-colors cursor-pointer space-y-1.5"
+                >
+                  <div className="w-7 h-7 rounded-xl bg-purple-700 text-white flex items-center justify-center shadow-xs">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="text-xs font-bold text-gray-900 leading-tight">Admin Brain</div>
+                  <div className="text-[10px] text-gray-500">Platform Control</div>
+                </button>
+              </div>
+            </div>
+
           </div>
-        </div>
+        </>
       )}
     </header>
   );

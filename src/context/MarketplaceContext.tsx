@@ -13,7 +13,8 @@ import type {
   Rider,
   RiderWithdrawalRequest,
   StaffMember,
-  MarketplaceAd
+  MarketplaceAd,
+  SettlementRecord
 } from '../types';
 import { 
   INITIAL_SHOPS, 
@@ -26,7 +27,8 @@ import {
   INITIAL_RIDERS,
   INITIAL_WITHDRAWAL_REQUESTS,
   INITIAL_STAFF_MEMBERS,
-  INITIAL_MARKETPLACE_ADS
+  INITIAL_MARKETPLACE_ADS,
+  INITIAL_SETTLEMENT_RECORDS
 } from '../data/mockData';
 
 export type ActivePage = 'home' | 'shops' | 'shop-detail' | 'orders' | 'profile' | 'seller' | 'admin';
@@ -104,12 +106,16 @@ interface MarketplaceContextType {
   addNewProduct: (productData: Partial<Product>) => void;
   recordWholesaleRepayment: (accountId: string, amount: number) => void;
   checkoutCart: (customerName: string, phone: string, address: string) => Order;
+  completeOrderByCustomer: (orderId: string, rating?: number, review?: string) => void;
+  rateRider: (orderId: string, rating: number, review?: string) => void;
+  updateUserProfile: (updates: Partial<User>) => void;
 
   // Platform & Super Admin Management
   riders: Rider[];
   riderWithdrawals: RiderWithdrawalRequest[];
   staffMembers: StaffMember[];
   marketplaceAds: MarketplaceAd[];
+  settlementRecords: SettlementRecord[];
   assignRiderToOrder: (orderId: string, riderId: string) => void;
   removeRiderFromOrder: (orderId: string) => void;
   approveRiderApplication: (riderId: string) => void;
@@ -120,6 +126,14 @@ interface MarketplaceContextType {
   toggleStaffStatus: (id: string) => void;
   addMarketplaceAd: (ad: Omit<MarketplaceAd, 'id' | 'clicks'>) => void;
   toggleMarketplaceAd: (id: string) => void;
+  deleteMarketplaceAd: (id: string) => void;
+  updateShopCommission: (shopId: string, commissionRate: number) => void;
+  updateStaffPermissions: (id: string, permissions: string[]) => void;
+  togglePauseShop: (shopId: string) => void;
+  deleteShop: (shopId: string) => void;
+  approveShopApplication: (shopId: string) => void;
+  rejectShopApplication: (shopId: string, reason: string) => void;
+  settleShopBalance: (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => void;
 
   // Toast
   toasts: Toast[];
@@ -150,6 +164,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [riderWithdrawals, setRiderWithdrawals] = useState<RiderWithdrawalRequest[]>(INITIAL_WITHDRAWAL_REQUESTS);
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>(INITIAL_STAFF_MEMBERS);
   const [marketplaceAds, setMarketplaceAds] = useState<MarketplaceAd[]>(INITIAL_MARKETPLACE_ADS);
+  const [settlementRecords, setSettlementRecords] = useState<SettlementRecord[]>(INITIAL_SETTLEMENT_RECORDS);
 
   // Cart state
   const [cart, setCart] = useState<CartItem[]>([
@@ -405,6 +420,87 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Client refunded via Mobile Money');
   };
 
+  const completeOrderByCustomer = (orderId: string, rating?: number, review?: string) => {
+    let assignedRiderId: string | undefined;
+    let fee = 0;
+    let ordNum = '';
+
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          assignedRiderId = ord.rider?.id;
+          fee = ord.deliveryFee;
+          ordNum = ord.orderNumber;
+          return {
+            ...ord,
+            status: 'Delivered' as OrderStatus,
+            completedByCustomer: true,
+            riderRating: rating || ord.riderRating,
+            riderReview: review || ord.riderReview
+          };
+        }
+        return ord;
+      })
+    );
+
+    // Credit delivery fee to the rider's wallet balance & complete trip
+    if (assignedRiderId) {
+      setRiders((prev) =>
+        prev.map((r) => {
+          if (r.id === assignedRiderId) {
+            const newTrips = r.tripsCount + 1;
+            const newRating = rating
+              ? Number(((r.rating * r.tripsCount + rating) / newTrips).toFixed(1))
+              : r.rating;
+            return {
+              ...r,
+              status: 'Active',
+              walletBalance: r.walletBalance + fee,
+              totalEarnings: r.totalEarnings + fee,
+              tripsCount: newTrips,
+              rating: newRating
+            };
+          }
+          return r;
+        })
+      );
+    }
+
+    showToast(`Order ${ordNum} marked as received! Rider credited +${fee.toLocaleString()} RWF.`);
+  };
+
+  const rateRider = (orderId: string, rating: number, review?: string) => {
+    let riderId: string | undefined;
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          riderId = ord.rider?.id;
+          return { ...ord, riderRating: rating, riderReview: review };
+        }
+        return ord;
+      })
+    );
+
+    if (riderId) {
+      setRiders((prev) =>
+        prev.map((r) => {
+          if (r.id === riderId) {
+            const newRating = Number(((r.rating * 4 + rating) / 5).toFixed(1));
+            return { ...r, rating: newRating };
+          }
+          return r;
+        })
+      );
+    }
+
+    showToast(`Thank you for rating your rider ${rating} stars!`);
+  };
+
+  const updateUserProfile = (updates: Partial<User>) => {
+    setCurrentUser((prev) => (prev ? { ...prev, ...updates } : null));
+    showToast('Customer profile & delivery settings saved!');
+  };
+
   const toggleProductStatus = (productId: string) => {
     setProducts((prev) =>
       prev.map((p) =>
@@ -432,6 +528,93 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       prev.map((s) => (s.id === shopId ? { ...s, status } : s))
     );
     showToast(`Shop status updated to ${status}`);
+  };
+
+  const togglePauseShop = (shopId: string) => {
+    setShops((prev) =>
+      prev.map((s) => {
+        if (s.id === shopId) {
+          const newStatus = s.status === 'Active' ? 'Suspended' : 'Active';
+          return { ...s, status: newStatus };
+        }
+        return s;
+      })
+    );
+    showToast('Shop operational status updated');
+  };
+
+  const deleteShop = (shopId: string) => {
+    setShops((prev) => prev.filter((s) => s.id !== shopId));
+    showToast('Shop permanently removed from marketplace', 'info');
+  };
+
+  const approveShopApplication = (shopId: string) => {
+    setShops((prev) =>
+      prev.map((s) => {
+        if (s.id === shopId) {
+          return {
+            ...s,
+            status: 'Active',
+            isVerified: true
+          };
+        }
+        return s;
+      })
+    );
+    showToast('Shop application accepted! The shop is now live.', 'success');
+  };
+
+  const rejectShopApplication = (shopId: string, reason: string) => {
+    setShops((prev) =>
+      prev.map((s) => {
+        if (s.id === shopId) {
+          return {
+            ...s,
+            status: 'Rejected',
+            rejectionReason: reason
+          };
+        }
+        return s;
+      })
+    );
+    showToast('Shop application rejected with recorded feedback', 'info');
+  };
+
+  const settleShopBalance = (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => {
+    const shop = shops.find((s) => s.id === shopId);
+    if (!shop) return;
+
+    setShops((prev) =>
+      prev.map((s) => {
+        if (s.id === shopId) {
+          if (type === 'delivery_fees') {
+            return { ...s, unremittedDeliveryFees: 0 };
+          } else {
+            return { ...s, unpaidCommission: 0 };
+          }
+        }
+        return s;
+      })
+    );
+
+    const now = new Date();
+    const timeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    
+    const newRecord: SettlementRecord = {
+      id: `SETTLE-${Date.now().toString().slice(-4)}`,
+      shopId: shop.id,
+      shopCode: shop.code || shop.id.toUpperCase(),
+      shopName: shop.name,
+      amount,
+      type,
+      settledAt: timeStr,
+      recordedBy: currentUser?.name ? `${currentUser.name} (Super Admin)` : 'Super Admin Brain',
+      status: 'Paid',
+      referenceNote: note || (type === 'delivery_fees' ? 'Remitted delivery fees returned to agency for riders' : 'Marketplace commission paid and cleared')
+    };
+
+    setSettlementRecords((prev) => [newRecord, ...prev]);
+    showToast(`Successfully cleared ${amount.toLocaleString()} RWF and recorded as Paid!`, 'success');
   };
 
   const updateShopSettings = (shopId: string, settings: Partial<Shop>) => {
@@ -656,6 +839,32 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Promotion banner status updated!');
   };
 
+  // Super Admin: Delete Marketplace Ad
+  const deleteMarketplaceAd = (id: string) => {
+    setMarketplaceAds((prev) => prev.filter((ad) => ad.id !== id));
+    showToast('Promotion banner removed successfully!', 'info');
+  };
+
+  // Super Admin: Update Shop Custom Commission
+  const updateShopCommission = (shopId: string, commissionRate: number) => {
+    setShops((prev) =>
+      prev.map((s) =>
+        s.id === shopId ? { ...s, commissionRate } : s
+      )
+    );
+    showToast(`Commission rate for shop updated to ${commissionRate}%!`, 'success');
+  };
+
+  // Super Admin: Update Staff Feature Permissions
+  const updateStaffPermissions = (id: string, permissions: string[]) => {
+    setStaffMembers((prev) =>
+      prev.map((s) =>
+        s.id === id ? { ...s, permissions } : s
+      )
+    );
+    showToast('Staff feature access permissions updated!', 'success');
+  };
+
   // Scroll to top on page switch
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -719,10 +928,19 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addNewProduct,
         recordWholesaleRepayment,
         checkoutCart,
+        completeOrderByCustomer,
+        rateRider,
+        updateUserProfile,
         riders,
         riderWithdrawals,
         staffMembers,
         marketplaceAds,
+        settlementRecords,
+        togglePauseShop,
+        deleteShop,
+        approveShopApplication,
+        rejectShopApplication,
+        settleShopBalance,
         assignRiderToOrder,
         removeRiderFromOrder,
         approveRiderApplication,
@@ -733,6 +951,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         toggleStaffStatus,
         addMarketplaceAd,
         toggleMarketplaceAd,
+        deleteMarketplaceAd,
+        updateShopCommission,
+        updateStaffPermissions,
         toasts,
         showToast
       }}

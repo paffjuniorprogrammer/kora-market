@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { X, UploadCloud, CheckCircle2, FileImage, Smartphone } from 'lucide-react';
+import { X, UploadCloud, CheckCircle2, FileImage, Smartphone, Camera, RefreshCw } from 'lucide-react';
 
 export const UploadProofModal: React.FC = () => {
   const { 
@@ -9,33 +9,53 @@ export const UploadProofModal: React.FC = () => {
     submitPaymentProof 
   } = useMarketplace();
 
-  const [selectedFileName, setSelectedFileName] = useState<string>('momo-receipt-1042.jpg');
-  const [momoRef, setMomoRef] = useState<string>('TXN-89429184');
+  const [selectedFileName, setSelectedFileName] = useState<string>('momo-receipt.jpg');
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [momoRef, setMomoRef] = useState<string>('TXN-' + Math.floor(10000000 + Math.random() * 90000000));
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!uploadPaymentProofModalOrder) return null;
 
   const order = uploadPaymentProofModalOrder;
 
+  const handleDeviceFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setSelectedFileName(file.name);
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPreviewImage(reader.result);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setTimeout(() => {
-      submitPaymentProof(order.id, selectedFileName);
+      // Use the base64 previewImage if uploaded, or fallback to file name / mock
+      submitPaymentProof(order.id, previewImage || selectedFileName);
       setIsSubmitting(false);
     }, 600);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div 
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      onClick={() => setUploadPaymentProofModalOrder(null)}
+    >
       <div 
-        className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col"
+        className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="bg-[#EAF8F2] p-5 border-b border-[#056B4E]/15 flex items-center justify-between">
+        <div className="bg-[#EAF8F2] p-4 sm:p-5 border-b border-[#056B4E]/15 flex items-center justify-between sticky top-0 z-10">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#056B4E] text-white flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-[#056B4E] text-white flex items-center justify-center shadow-xs">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
@@ -45,21 +65,21 @@ export const UploadProofModal: React.FC = () => {
           </div>
           <button
             onClick={() => setUploadPaymentProofModalOrder(null)}
-            className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+            className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
           {/* MTN / Airtel Rwanda Info */}
           <div className="bg-[#FFF5EE] border border-[#F06522]/20 rounded-2xl p-3.5 text-xs text-gray-700 space-y-1.5">
             <div className="flex items-center justify-between font-semibold text-[#F06522]">
               <span>MTN Mobile Money / Airtel Money</span>
-              <span className="text-[10px] bg-[#F06522] text-white px-2 py-0.5 rounded-full">MoMo Pay</span>
+              <span className="text-[10px] bg-[#F06522] text-white px-2 py-0.5 rounded-full font-bold">MoMo Pay</span>
             </div>
-            <p>Send <strong>{order.totalPrice.toLocaleString()} RWF</strong> to Merchant Code: <code className="bg-white px-2 py-0.5 rounded font-mono font-bold text-[#13221C]">054 221</code> (Fresh Mart)</p>
+            <p>Send <strong>{order.totalPrice.toLocaleString()} RWF</strong> to Merchant Code: <code className="bg-white px-2 py-0.5 rounded font-mono font-bold text-[#13221C]">054 221</code> ({order.shopName})</p>
             <p className="text-gray-500 text-[11px]">Dial: <strong>*182*8*1*054221*{order.totalPrice}#</strong></p>
           </div>
 
@@ -79,28 +99,86 @@ export const UploadProofModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Screenshot upload zone */}
+          {/* Screenshot upload zone from device */}
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-              Payment Screenshot / Receipt
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+              <span>Payment Screenshot / Receipt (Device Upload)</span>
+              <span className="text-[10px] text-emerald-600 font-bold">JPG, PNG, Camera</span>
             </label>
+
+            {/* Hidden native file input for device & camera picker */}
+            <input 
+              type="file"
+              ref={fileInputRef}
+              accept="image/*"
+              onChange={handleDeviceFileUpload}
+              className="hidden"
+            />
+
             <div 
-              onClick={() => setSelectedFileName(`momo-receipt-${Math.floor(1000 + Math.random() * 9000)}.jpg`)}
-              className="border-2 border-dashed border-[#056B4E]/30 hover:border-[#056B4E] bg-[#EAF8F2]/30 rounded-2xl p-4 text-center cursor-pointer transition-colors group"
+              onClick={() => fileInputRef.current?.click()}
+              className="border-2 border-dashed border-[#056B4E]/30 hover:border-[#056B4E] bg-[#EAF8F2]/30 rounded-2xl p-4 text-center cursor-pointer transition-all group hover:bg-[#EAF8F2]/60"
             >
-              <UploadCloud className="w-8 h-8 text-[#056B4E] mx-auto mb-2 group-hover:scale-110 transition-transform" />
-              <p className="text-xs font-medium text-gray-800">
-                Tap to upload your payment screenshot or receipt
-              </p>
-              <p className="text-[11px] text-gray-500 mt-1">
-                PNG, JPG or PDF from MoMo SMS / Mobile Banking
-              </p>
-              {selectedFileName && (
-                <div className="mt-2.5 inline-flex items-center space-x-1.5 bg-white border border-[#056B4E]/20 text-[#056B4E] px-3 py-1 rounded-full text-xs font-medium">
-                  <FileImage className="w-3.5 h-3.5" />
-                  <span>{selectedFileName}</span>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              {previewImage ? (
+                <div className="space-y-2">
+                  <div className="max-h-48 rounded-xl overflow-hidden bg-black/5 flex items-center justify-center border border-emerald-200">
+                    <img 
+                      src={previewImage} 
+                      alt="Uploaded Receipt" 
+                      className="max-h-48 w-auto object-contain rounded-lg"
+                    />
+                  </div>
+                  <div className="flex items-center justify-center space-x-2 text-xs font-bold text-[#056B4E]">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>{selectedFileName}</span>
+                    <button 
+                      type="button" 
+                      onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                      className="underline text-gray-500 hover:text-gray-800 text-[11px] ml-2"
+                    >
+                      Change photo
+                    </button>
+                  </div>
                 </div>
+              ) : (
+                <>
+                  <div className="w-12 h-12 rounded-full bg-[#EAF8F2] flex items-center justify-center mx-auto mb-2 group-hover:scale-110 transition-transform text-[#056B4E]">
+                    <UploadCloud className="w-6 h-6" />
+                  </div>
+                  <p className="text-xs font-bold text-gray-800">
+                    Tap to Choose Photo from Device or Camera
+                  </p>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    Upload screenshot from Mobile Money SMS, bank slip, or camera capture
+                  </p>
+                  {selectedFileName && (
+                    <div className="mt-2.5 inline-flex items-center space-x-1.5 bg-white border border-[#056B4E]/20 text-[#056B4E] px-3 py-1 rounded-full text-xs font-medium">
+                      <FileImage className="w-3.5 h-3.5" />
+                      <span>{selectedFileName}</span>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="mt-2 flex items-center justify-between text-[11px] text-gray-500">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center space-x-1 text-[#056B4E] font-semibold hover:underline"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Take Photo / Browse Device</span>
+              </button>
+              {previewImage && (
+                <button
+                  type="button"
+                  onClick={() => { setPreviewImage(null); setSelectedFileName('momo-receipt.jpg'); }}
+                  className="text-rose-500 hover:underline"
+                >
+                  Clear image
+                </button>
               )}
             </div>
           </div>
@@ -126,7 +204,10 @@ export const UploadProofModal: React.FC = () => {
             className="w-full bg-[#F06522] hover:bg-[#D85312] text-white font-semibold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer disabled:opacity-50"
           >
             {isSubmitting ? (
-              <span>Uploading & Sending...</span>
+              <span className="flex items-center space-x-2">
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Uploading & Sending...</span>
+              </span>
             ) : (
               <>
                 <span>Send proof to shop</span>

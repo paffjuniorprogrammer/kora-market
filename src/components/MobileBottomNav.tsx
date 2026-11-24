@@ -16,7 +16,7 @@ export const MobileBottomNav: React.FC = () => {
     if (!currentUser) {
       openLoginModal();
     } else {
-      setCurrentPage('orders');
+      setCurrentPage('profile');
     }
   };
 
@@ -86,16 +86,22 @@ export const MobileBottomNav: React.FC = () => {
         {/* Account / Profile / Login */}
         <button
           onClick={handleAccountClick}
-          className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-gray-400 hover:text-gray-600 transition-all cursor-pointer"
+          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all cursor-pointer ${
+            currentPage === 'profile'
+              ? 'text-[#00A896] font-bold'
+              : 'text-gray-400 hover:text-gray-600'
+          }`}
         >
           {currentUser?.avatar ? (
             <img
               src={currentUser.avatar}
               alt={currentUser.name}
-              className="w-5 h-5 rounded-full object-cover ring-1 ring-[#00A896]"
+              className={`w-5 h-5 rounded-full object-cover transition-transform ${
+                currentPage === 'profile' ? 'ring-2 ring-[#00A896] scale-110' : 'ring-1 ring-gray-300'
+              }`}
             />
           ) : (
-            <UserIcon className="w-5 h-5" />
+            <UserIcon className={`w-5 h-5 transition-transform ${currentPage === 'profile' ? 'scale-110 text-[#00A896]' : ''}`} />
           )}
           <span className="text-[11px] mt-1 tracking-tight truncate max-w-[50px]">
             {currentUser ? 'Account' : 'Sign In'}

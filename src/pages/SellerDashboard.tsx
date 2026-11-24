@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { 
   Plus, 
@@ -25,7 +25,10 @@ import {
   PackageCheck,
   CreditCard,
   LayoutDashboard,
-  ArrowLeft
+  PanelLeft,
+  Camera,
+  LogOut,
+  ShieldCheck
 } from 'lucide-react';
 import type { Product, Order, Shop } from '../types';
 
@@ -49,11 +52,39 @@ export const SellerDashboard: React.FC = () => {
     markNotificationRead,
     markAllNotificationsRead,
     showToast,
-    switchPortal
+    switchPortal,
+    currentUser,
+    logoutUser
   } = useMarketplace();
 
   // Active dashboard tab
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'wholesale' | 'settings'>('overview');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [liveTime, setLiveTime] = useState<string>('');
+
+  // Live Kigali clock
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setLiveTime(
+        now.toLocaleDateString('en-GB', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit'
+        })
+      );
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Device file upload refs
+  const prodImageInputRef = useRef<HTMLInputElement>(null);
+  const bannerImageInputRef = useRef<HTMLInputElement>(null);
+  const logoImageInputRef = useRef<HTMLInputElement>(null);
 
   // Shop details (Fresh Market)
   const currentShop: Shop = shops.find((s) => s.id === 'shop-fresh-market') || shops[0];
@@ -259,222 +290,355 @@ export const SellerDashboard: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-24">
       
-      {/* Top Merchant Control Bar */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl p-3 sm:p-5 border border-gray-100 shadow-xs mb-3 sm:mb-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center space-x-3">
-          <img
-            src={currentShop.image}
-            alt={currentShop.name}
-            className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl object-cover ring-2 ring-[#00A896]/20 shrink-0"
-          />
-          <div>
-            <div className="flex items-center space-x-2">
-              <h1 className="text-sm sm:text-xl font-black text-gray-900 tracking-tight">
-                {currentShop.name} · Shop Dashboard
-              </h1>
-              <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center space-x-1 ${
-                settingsIsOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-              }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${settingsIsOpen ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-                <span>{settingsIsOpen ? `Open (${settingsOpenTime} - ${settingsCloseTime})` : 'Closed'}</span>
-              </span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-gray-500">{currentShop.location} · MoMo Code: <strong>{settingsMomoCode}</strong></p>
-          </div>
-        </div>
-
-        {/* Action Controls: Notifications Bell, View Storefront */}
-        <div className="flex items-center space-x-2 self-end md:self-center">
+      {/* ========================================================
+          TOP MERCHANT CONTROL BAR (Sticky SaaS Layout like Super Admin)
+         ======================================================== */}
+      <div className="bg-white/95 backdrop-blur-md rounded-2xl sm:rounded-3xl p-3 sm:p-4 border border-gray-100 shadow-xs mb-3 sm:mb-6 sticky top-2 sm:top-4 z-30">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           
-          {/* Notification Button */}
-          <div className="relative">
+          {/* Left: Sidebar Toggle + Brand Identity */}
+          <div className="flex items-center space-x-3">
             <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="relative p-2 sm:p-2.5 rounded-2xl bg-gray-50 hover:bg-[#E6F7F5] border border-gray-200/80 text-gray-700 hover:text-[#00A896] transition-all cursor-pointer flex items-center space-x-1.5 text-xs font-bold"
-              title="Shop Notifications"
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              className="p-2 rounded-xl bg-gray-50 hover:bg-[#E6F7F5] hover:text-[#00A896] border border-gray-200 text-gray-700 transition-colors cursor-pointer shrink-0"
+              title={isSidebarOpen ? 'Collapse Navigation Menu' : 'Expand Navigation Menu'}
             >
-              <Bell className="w-4 h-4" />
-              <span className="hidden sm:inline">Alerts</span>
-              {unreadNotifCount > 0 && (
-                <span className="bg-[#EF4444] text-white text-[10px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center animate-bounce">
-                  {unreadNotifCount}
-                </span>
-              )}
+              <PanelLeft className="w-4 h-4" />
             </button>
 
-            {/* Notification Popover */}
-            {showNotifications && (
-              <div 
-                className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-3xl shadow-2xl border border-gray-100 p-4 z-50 animate-in fade-in zoom-in-95 duration-150"
-              >
-                <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-                  <div className="flex items-center space-x-1.5">
-                    <Bell className="w-4 h-4 text-[#00A896]" />
-                    <h3 className="text-xs font-bold text-gray-900">Shop Notifications ({notifications.length})</h3>
-                  </div>
-                  <button
-                    onClick={markAllNotificationsRead}
-                    className="text-[11px] text-[#00A896] hover:underline font-semibold cursor-pointer"
-                  >
-                    Mark all as read
-                  </button>
+            <div className="flex items-center space-x-2.5">
+              <img
+                src={currentShop.image}
+                alt={currentShop.name}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover ring-2 ring-[#056B4E]/20 shadow-xs shrink-0"
+              />
+              <div>
+                <div className="flex items-center space-x-2">
+                  <h1 className="text-sm sm:text-base font-black text-gray-900 tracking-tight">
+                    {currentShop.name}
+                  </h1>
+                  <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center space-x-1 ${
+                    settingsIsOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${settingsIsOpen ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                    <span>{settingsIsOpen ? 'Store Open' : 'Closed'}</span>
+                  </span>
                 </div>
-
-                <div className="divide-y divide-gray-50 max-h-80 overflow-y-auto space-y-2 pt-2">
-                  {notifications.map((notif) => (
-                    <div 
-                      key={notif.id}
-                      onClick={() => markNotificationRead(notif.id)}
-                      className={`p-2.5 rounded-2xl text-xs transition-colors cursor-pointer space-y-1 ${
-                        notif.read ? 'bg-white hover:bg-gray-50 opacity-80' : 'bg-[#E6F7F5]/50 hover:bg-[#E6F7F5] border border-[#00A896]/20'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-gray-900">{notif.title}</span>
-                        <span className="text-[10px] text-gray-400">{notif.timestamp}</span>
-                      </div>
-                      <p className="text-[11px] text-gray-600 leading-snug">{notif.message}</p>
-                    </div>
-                  ))}
+                <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider flex items-center space-x-1.5">
+                  <span>Merchant Portal</span>
+                  <span>·</span>
+                  <span>MoMo: <strong className="text-gray-600">{settingsMomoCode}</strong></span>
                 </div>
               </div>
-            )}
+            </div>
           </div>
 
-          {/* View Public Storefront */}
-          <button
-            onClick={() => navigateToShop('shop-fresh-market')}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] rounded-2xl text-xs font-bold transition-all cursor-pointer border border-[#00A896]/20"
-            title="Preview shop in customer mode"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Storefront</span>
-            <span className="sm:hidden">Shop</span>
-          </button>
+          {/* Center: Live Date & Time in Kigali (CAT) */}
+          <div className="hidden lg:flex items-center space-x-2 px-3 py-1.5 bg-gray-50 border border-gray-200/80 rounded-full text-xs text-gray-700 font-semibold">
+            <Clock className="w-3.5 h-3.5 text-[#00A896]" />
+            <span>{liveTime || 'Tuesday, 24 Nov · 19:45'}</span>
+            <span className="text-gray-300">·</span>
+            <span className="text-[#056B4E] font-bold">Kigali (CAT)</span>
+          </div>
 
-          {/* Switch to Client Marketplace */}
-          <button
-            onClick={() => switchPortal('client')}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl text-xs font-bold transition-all cursor-pointer border border-gray-200"
-            title="Back to client marketplace"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Client View</span>
-            <span className="sm:hidden">Client</span>
-          </button>
+          {/* Right: Quick Portals, Notifications & Seller Profile */}
+          <div className="flex items-center space-x-2 self-end md:self-center">
+            
+            {/* View Storefront Button */}
+            <button
+              onClick={() => navigateToShop('shop-fresh-market')}
+              className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] rounded-xl text-xs font-semibold transition-colors border border-[#00A896]/20 cursor-pointer"
+              title="Preview shop in customer mode"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Storefront</span>
+            </button>
+
+            {/* Quick Portal Switcher: Client Marketplace */}
+            <button
+              onClick={() => switchPortal('client')}
+              className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
+              title="Switch to Customer Marketplace"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-[#00A896]" />
+              <span>Marketplace</span>
+            </button>
+
+            {/* Quick Portal Switcher: Super Admin */}
+            <button
+              onClick={() => switchPortal('admin')}
+              className="hidden md:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
+              title="Switch to Super Admin Brain"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#056B4E]" />
+              <span>Admin Brain</span>
+            </button>
+
+            {/* Notification Button */}
+            <div className="relative">
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="p-2 rounded-xl bg-gray-50 hover:bg-[#E6F7F5] border border-gray-200 text-gray-700 hover:text-[#00A896] transition-all cursor-pointer relative"
+                title="Shop Notifications"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#F06522] text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white animate-bounce">
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Notification Popover with click-outside backdrop & mobile-optimized overlay */}
+              {showNotifications && (
+                <>
+                  <div 
+                    className="fixed inset-0 z-40 bg-black/25 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                    onClick={() => setShowNotifications(false)}
+                  />
+                  <div 
+                    className="fixed sm:absolute inset-x-2 sm:inset-x-auto sm:right-0 top-16 sm:top-full sm:mt-2 w-auto sm:w-96 bg-white rounded-3xl shadow-2xl border border-gray-100 p-4 z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[85vh] flex flex-col"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between pb-2.5 border-b border-gray-100 shrink-0">
+                      <div className="flex items-center space-x-1.5">
+                        <Bell className="w-4 h-4 text-[#00A896]" />
+                        <h3 className="text-xs font-bold text-gray-900">Store Notifications ({notifications.length})</h3>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          onClick={markAllNotificationsRead}
+                          className="text-[11px] text-[#00A896] hover:underline font-semibold cursor-pointer"
+                        >
+                          Mark read
+                        </button>
+                        <button
+                          onClick={() => setShowNotifications(false)}
+                          className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-gray-50 overflow-y-auto space-y-2 pt-2 flex-1 max-h-72 sm:max-h-80">
+                      {notifications.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-gray-400">
+                          No notifications yet.
+                        </div>
+                      ) : (
+                        notifications.map((notif) => (
+                          <div 
+                            key={notif.id}
+                            onClick={() => {
+                              markNotificationRead(notif.id);
+                              setShowNotifications(false);
+                            }}
+                            className={`p-2.5 rounded-2xl text-xs transition-colors cursor-pointer space-y-1 ${
+                              notif.read ? 'bg-white hover:bg-gray-50 opacity-80' : 'bg-[#E6F7F5]/50 hover:bg-[#E6F7F5] border border-[#00A896]/20'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-gray-900">{notif.title}</span>
+                              <span className="text-[10px] text-gray-400">{notif.timestamp}</span>
+                            </div>
+                            <p className="text-[11px] text-gray-600 leading-snug">{notif.message}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Profile Pill & Logout (Like Super Admin) */}
+            <div className="flex items-center space-x-2 pl-2 border-l border-gray-200">
+              <img
+                src={currentUser?.avatar || currentShop.image}
+                alt={currentUser?.name || currentShop.name}
+                className="w-8 h-8 rounded-full object-cover ring-2 ring-[#056B4E]/30 shrink-0"
+              />
+              <div className="hidden md:block leading-tight text-left">
+                <div className="text-xs font-bold text-gray-900 truncate max-w-[110px]">
+                  {currentUser?.name || currentShop.name}
+                </div>
+                <div className="text-[10px] font-black text-[#056B4E] uppercase">
+                  Merchant
+                </div>
+              </div>
+              <button
+                onClick={logoutUser}
+                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                title="Sign Out of Merchant Portal"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
-        {/* Left Green Dashboard Sidebar (Visible on Desktop lg:block, Hidden on Mobile/Tablet) */}
-        <div className="hidden lg:block lg:col-span-3 space-y-3">
-          <div className="bg-[#056B4E] rounded-3xl p-5 text-white shadow-md space-y-5">
-            <div className="flex items-center space-x-2.5 pb-2 border-b border-emerald-600/40">
-              <div className="w-8 h-8 rounded-xl bg-white text-[#056B4E] flex items-center justify-center font-bold text-sm">
-                F
-              </div>
-              <div>
-                <div className="font-bold text-sm tracking-tight leading-tight">Fresh Market</div>
-                <div className="text-[10px] text-emerald-200">Merchant Portal</div>
-              </div>
-            </div>
-
-            <nav className="space-y-1.5 text-xs font-semibold">
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                  activeTab === 'overview'
-                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <DollarSign className="w-4 h-4" />
-                <span>Sales Overview</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('products')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                  activeTab === 'products'
-                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5">
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>Products Catalog</span>
+        {/* Left Green Dashboard Sidebar (Collapsible & Fixed/Sticky on Scroll) */}
+        {isSidebarOpen && (
+          <div className="hidden lg:block lg:col-span-3 space-y-3 sticky top-20 sm:top-[5.5rem] self-start max-h-[calc(100vh-6.5rem)] overflow-y-auto no-scrollbar transition-all duration-200">
+            <div className="bg-[#056B4E] rounded-3xl p-5 text-white shadow-md space-y-5">
+              <div className="flex items-center space-x-2.5 pb-2 border-b border-emerald-600/40">
+                <div className="w-8 h-8 rounded-xl bg-white text-[#056B4E] flex items-center justify-center font-bold text-sm">
+                  F
                 </div>
-                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                  activeTab === 'products' ? 'bg-[#056B4E] text-white' : 'bg-emerald-700 text-emerald-200'
-                }`}>
-                  {sellerProducts.length}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('orders')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                  activeTab === 'orders'
-                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5">
-                  <Clock className="w-4 h-4" />
-                  <span>Store Orders</span>
+                <div>
+                  <div className="font-bold text-sm tracking-tight leading-tight">Fresh Market</div>
+                  <div className="text-[10px] text-emerald-200">Merchant Portal</div>
                 </div>
-                {pendingOrders.length > 0 && (
-                  <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full animate-pulse">
-                    {pendingOrders.length} New
+              </div>
+
+              <nav className="space-y-1.5 text-xs font-semibold">
+                <button
+                  onClick={() => setActiveTab('overview')}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
+                    activeTab === 'overview'
+                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10'
+                  }`}
+                >
+                  <DollarSign className="w-4 h-4" />
+                  <span>Sales Overview</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('products')}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
+                    activeTab === 'products'
+                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Products Catalog</span>
+                  </div>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                    activeTab === 'products' ? 'bg-[#056B4E] text-white' : 'bg-emerald-700 text-emerald-200'
+                  }`}>
+                    {sellerProducts.length}
                   </span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('orders')}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
+                    activeTab === 'orders'
+                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <Clock className="w-4 h-4" />
+                    <span>Store Orders</span>
+                  </div>
+                  {pendingOrders.length > 0 && activeTab !== 'orders' && (
+                    <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full animate-pulse">
+                      {pendingOrders.length} New
+                    </span>
+                  )}
+                </button>
+                {/* Order sub-badges with clean Lucide icons — shown only when Orders tab is active */}
+                {activeTab === 'orders' && (
+                  <div className="ml-3 mt-0.5 space-y-1 text-[10px] font-semibold">
+                    <button
+                      onClick={() => { setActiveTab('orders'); setOrderFilterTab('pending'); }}
+                      className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                        orderFilterTab === 'pending' ? 'bg-[#F06522]/25 text-[#F06522] font-bold' : 'text-emerald-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-1.5">
+                        <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>Pending Orders</span>
+                      </div>
+                      <span className={`font-black px-1.5 py-0.5 rounded-full text-[9px] ${pendingOrders.length > 0 ? 'bg-[#F06522] text-white' : 'bg-emerald-700 text-emerald-300'}`}>
+                        {pendingOrders.length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => { setActiveTab('orders'); setOrderFilterTab('delivery'); }}
+                      className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                        orderFilterTab === 'delivery' ? 'bg-[#00A896]/25 text-teal-300 font-bold' : 'text-emerald-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-1.5">
+                        <Bike className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                        <span>On Delivery</span>
+                      </div>
+                      <span className={`font-black px-1.5 py-0.5 rounded-full text-[9px] ${activeDeliveryOrders.length > 0 ? 'bg-[#00A896] text-white' : 'bg-emerald-700 text-emerald-300'}`}>
+                        {activeDeliveryOrders.length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => { setActiveTab('orders'); setOrderFilterTab('completed'); }}
+                      className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                        orderFilterTab === 'completed' ? 'bg-emerald-400/25 text-emerald-300 font-bold' : 'text-emerald-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                        <span>Completed</span>
+                      </div>
+                      <span className="font-black px-1.5 py-0.5 rounded-full text-[9px] bg-emerald-700 text-emerald-200">
+                        {completedOrders.length}
+                      </span>
+                    </button>
+                  </div>
                 )}
-              </button>
 
-              <button
-                onClick={() => setActiveTab('wholesale')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                  activeTab === 'wholesale'
-                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5">
-                  <CreditCard className="w-4 h-4" />
-                  <span>Wholesale Credit</span>
+                <button
+                  onClick={() => setActiveTab('wholesale')}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
+                    activeTab === 'wholesale'
+                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <CreditCard className="w-4 h-4" />
+                    <span>Wholesale Credit</span>
+                  </div>
+                  <span className="bg-[#F06522] text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold">
+                    B2B
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('settings')}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
+                    activeTab === 'settings'
+                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10'
+                  }`}
+                >
+                  <Settings className="w-4 h-4" />
+                  <span>Shop Settings & MoMo</span>
+                </button>
+              </nav>
+
+              {/* MoMo Fast Info Box */}
+              <div className="bg-[#03523B] p-3 rounded-2xl text-xs space-y-1 border border-emerald-600/30">
+                <div className="flex items-center justify-between text-emerald-200 text-[10px] uppercase font-bold">
+                  <span>MoMo Pay Active</span>
+                  <span className="text-emerald-400">● LIVE</span>
                 </div>
-                <span className="bg-[#F06522] text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold">
-                  B2B
-                </span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('settings')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                  activeTab === 'settings'
-                    ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <Settings className="w-4 h-4" />
-                <span>Shop Settings & MoMo</span>
-              </button>
-            </nav>
-
-            {/* MoMo Fast Info Box */}
-            <div className="bg-[#03523B] p-3 rounded-2xl text-xs space-y-1 border border-emerald-600/30">
-              <div className="flex items-center justify-between text-emerald-200 text-[10px] uppercase font-bold">
-                <span>MoMo Pay Active</span>
-                <span className="text-emerald-400">● LIVE</span>
+                <div className="font-extrabold text-white text-sm">Code: {settingsMomoCode}</div>
+                <div className="text-[11px] text-emerald-200 truncate">{settingsMomoName}</div>
               </div>
-              <div className="font-extrabold text-white text-sm">Code: {settingsMomoCode}</div>
-              <div className="text-[11px] text-emerald-200 truncate">{settingsMomoName}</div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Right Dashboard Content */}
-        <div className="lg:col-span-9 space-y-6">
+        <div className={`${isSidebarOpen ? 'lg:col-span-9' : 'lg:col-span-12'} space-y-6 transition-all duration-200`}>
           
           {/* ========================================================
               TAB 1: OVERVIEW (COMPACT METRICS, RECENT 3 DELIVERIES)
@@ -490,9 +654,6 @@ export const SellerDashboard: React.FC = () => {
                     Store Financial Overview & Performance
                   </h2>
                 </div>
-                <p className="text-xs sm:text-sm text-gray-500">
-                  Track sales revenue, rider delivery amounts, platform commission, and order fulfilment history.
-                </p>
               </div>
 
               {/* 4 Financial Stat Cards (2x2 on mobile, 4 columns on desktop for minimal vertical scrolling) */}
@@ -618,16 +779,16 @@ export const SellerDashboard: React.FC = () => {
 
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-gray-100 text-gray-400 uppercase text-[10px] tracking-wider">
-                        <th className="py-2 px-3">Order #</th>
-                        <th className="py-2 px-3">Delivered Time</th>
-                        <th className="py-2 px-3">Customer</th>
-                        <th className="py-2 px-3">Items Purchased</th>
-                        <th className="py-2 px-3">Sales Amount</th>
-                        <th className="py-2 px-3">Rider Fee</th>
-                        <th className="py-2 px-3">Payment</th>
-                        <th className="py-2 px-3 text-right">Details</th>
+                    <thead className="bg-gradient-to-r from-[#006D5B] to-[#008B7A] text-white uppercase text-[10px] font-bold tracking-wider">
+                      <tr>
+                        <th className="py-3 px-3.5 font-bold">Order #</th>
+                        <th className="py-3 px-3 font-bold">Delivered Time</th>
+                        <th className="py-3 px-3 font-bold">Customer</th>
+                        <th className="py-3 px-3 font-bold">Items Purchased</th>
+                        <th className="py-3 px-3 font-bold">Sales Amount</th>
+                        <th className="py-3 px-3 font-bold">Rider Fee</th>
+                        <th className="py-3 px-3 font-bold">Payment</th>
+                        <th className="py-3 px-3 text-right font-bold">Details</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50 font-medium text-gray-700">
@@ -689,9 +850,6 @@ export const SellerDashboard: React.FC = () => {
                       Manage Store Products ({sellerProducts.length})
                     </h2>
                   </div>
-                  <p className="text-xs sm:text-sm text-gray-500">
-                    Add new items, select measurement categories, adjust prices, stock, discounts, or disable items.
-                  </p>
                 </div>
 
                 <button
@@ -751,16 +909,16 @@ export const SellerDashboard: React.FC = () => {
               <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F8FAF9] border-b border-gray-100 text-gray-400 uppercase text-[10px] tracking-wider">
+                    <thead className="bg-gradient-to-r from-[#006D5B] to-[#008B7A] text-white uppercase text-[10px] font-bold tracking-wider">
                       <tr>
-                        <th className="py-3 px-3 sm:px-4">Product</th>
-                        <th className="py-3 px-3">Category & Unit</th>
-                        <th className="py-3 px-3">Purchase Price</th>
-                        <th className="py-3 px-3">Selling Price</th>
-                        <th className="py-3 px-3">Stock</th>
-                        <th className="py-3 px-3">Discount</th>
-                        <th className="py-3 px-3">Status</th>
-                        <th className="py-3 px-3 sm:px-4 text-right">Actions</th>
+                        <th className="py-3 px-3 sm:px-4 font-bold">Product</th>
+                        <th className="py-3 px-3 font-bold">Category & Unit</th>
+                        <th className="py-3 px-3 font-bold">Purchase Price</th>
+                        <th className="py-3 px-3 font-bold">Selling Price</th>
+                        <th className="py-3 px-3 font-bold">Stock</th>
+                        <th className="py-3 px-3 font-bold">Discount</th>
+                        <th className="py-3 px-3 font-bold">Status</th>
+                        <th className="py-3 px-3 sm:px-4 text-right font-bold">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50 font-medium text-gray-700">
@@ -891,9 +1049,6 @@ export const SellerDashboard: React.FC = () => {
                     Store Order Processing & Dispatch
                   </h2>
                 </div>
-                <p className="text-xs sm:text-sm text-gray-500">
-                  Inspect incoming customer orders, verify MoMo payment proofs, and complete order dispatch.
-                </p>
               </div>
 
               {/* Order Status Tabs */}
@@ -944,16 +1099,16 @@ export const SellerDashboard: React.FC = () => {
               <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F8FAF9] border-b border-gray-100 text-gray-400 uppercase text-[10px] tracking-wider">
+                    <thead className="bg-gradient-to-r from-[#006D5B] to-[#008B7A] text-white uppercase text-[10px] font-bold tracking-wider">
                       <tr>
-                        <th className="py-3 px-3 sm:px-4">Order #</th>
-                        <th className="py-3 px-3">Customer & Location</th>
-                        <th className="py-3 px-3">Items</th>
-                        <th className="py-3 px-3">Amount</th>
-                        <th className="py-3 px-3">Payment Proof</th>
-                        <th className="py-3 px-3">Assigned Rider</th>
-                        <th className="py-3 px-3">Order Status</th>
-                        <th className="py-3 px-3 sm:px-4 text-right">Inspect</th>
+                        <th className="py-3 px-3 sm:px-4 font-bold">Order #</th>
+                        <th className="py-3 px-3 font-bold">Customer & Location</th>
+                        <th className="py-3 px-3 font-bold">Items</th>
+                        <th className="py-3 px-3 font-bold">Amount</th>
+                        <th className="py-3 px-3 font-bold">Payment Proof</th>
+                        <th className="py-3 px-3 font-bold">Assigned Rider</th>
+                        <th className="py-3 px-3 font-bold">Order Status</th>
+                        <th className="py-3 px-3 sm:px-4 text-right font-bold">Inspect</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50 font-medium text-gray-700">
@@ -1041,14 +1196,9 @@ export const SellerDashboard: React.FC = () => {
           {activeTab === 'wholesale' && (
             <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in duration-150">
               <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold text-[#13221C]">
-                    Wholesale Customer Accounts (Musanze B2B)
-                  </h2>
-                  <p className="text-xs text-gray-500">
-                    Track approved credit limits, recorded purchases, and incoming repayments.
-                  </p>
-                </div>
+                <h2 className="text-base sm:text-lg font-bold text-[#13221C]">
+                  Wholesale Customer Accounts (Musanze B2B)
+                </h2>
                 <button
                   onClick={() => showToast('New wholesale customer registration form opened', 'info')}
                   className="bg-[#00A896] hover:bg-[#008B7A] text-white px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
@@ -1114,9 +1264,6 @@ export const SellerDashboard: React.FC = () => {
                     Shop Configuration & Payment Settings
                   </h2>
                 </div>
-                <p className="text-xs sm:text-sm text-gray-500">
-                  Update storefront images, operating hours for customer orders, and MTN MoMo Pay credentials.
-                </p>
               </div>
 
               <form onSubmit={handleSaveSettings} className="space-y-5">
@@ -1128,35 +1275,103 @@ export const SellerDashboard: React.FC = () => {
                     <span>Storefront Images (Front Banner & Logo)</span>
                   </h3>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Banner Cover Photo URL
-                      </label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Banner Cover Photo */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-gray-700">
+                          Banner Cover Photo
+                        </label>
+                        <span className="text-[10px] text-[#00A896] font-bold">Device Upload / URL</span>
+                      </div>
+
+                      {/* Hidden native file input for Banner */}
                       <input
-                        type="url"
+                        type="file"
+                        ref={bannerImageInputRef}
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setSettingsBannerImage(reader.result);
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                        className="hidden"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => bannerImageInputRef.current?.click()}
+                        className="w-full py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] border border-[#00A896]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Upload Banner from Device</span>
+                      </button>
+
+                      <input
+                        type="text"
                         value={settingsBannerImage}
                         onChange={(e) => setSettingsBannerImage(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#00A896]"
+                        placeholder="Or paste banner image URL (https://...)"
+                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
                       />
-                      <div className="mt-2 h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
+                      <div className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
                         <img src={settingsBannerImage} alt="Shop Banner Preview" className="w-full h-full object-cover" />
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Shop Logo / Front Photo URL
-                      </label>
+                    {/* Shop Logo Photo */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-gray-700">
+                          Shop Logo / Front Photo
+                        </label>
+                        <span className="text-[10px] text-[#00A896] font-bold">Device Upload / URL</span>
+                      </div>
+
+                      {/* Hidden native file input for Logo */}
                       <input
-                        type="url"
+                        type="file"
+                        ref={logoImageInputRef}
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setSettingsLogoImage(reader.result);
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                        className="hidden"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => logoImageInputRef.current?.click()}
+                        className="w-full py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] border border-[#00A896]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Upload Logo from Device</span>
+                      </button>
+
+                      <input
+                        type="text"
                         value={settingsLogoImage}
                         onChange={(e) => setSettingsLogoImage(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#00A896]"
+                        placeholder="Or paste logo image URL (https://...)"
+                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
                       />
-                      <div className="mt-2 h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200 flex items-center justify-center">
+                      <div className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200 flex items-center justify-center">
                         <img src={settingsLogoImage} alt="Shop Logo Preview" className="h-full w-24 sm:w-28 object-cover rounded-xl" />
                       </div>
                     </div>
@@ -1169,9 +1384,6 @@ export const SellerDashboard: React.FC = () => {
                     <Clock className="w-4 h-4 text-[#00A896]" />
                     <span>Opening & Closing Hours (Order Availability)</span>
                   </h3>
-                  <p className="text-xs text-gray-500">
-                    Customers shopping on the app will only be allowed to submit immediate express deliveries during these hours.
-                  </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
@@ -1223,9 +1435,6 @@ export const SellerDashboard: React.FC = () => {
                     <CreditCard className="w-4 h-4 text-[#F06522]" />
                     <span>MTN MoMo Pay Merchant Settings</span>
                   </h3>
-                  <p className="text-xs text-gray-500">
-                    Customers pay directly to this MoMo code during checkout.
-                  </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
@@ -1497,22 +1706,57 @@ export const SellerDashboard: React.FC = () => {
                 </div>
               </div>
 
-              {/* Clear Image URL & Thumbnail Preview */}
+              {/* Product Image: Upload from Device / Camera or URL */}
               <div>
-                <label className="block font-bold text-gray-700 mb-1">Product Image URL *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-bold text-gray-700">Product Image *</label>
+                  <span className="text-[10px] text-[#00A896] font-bold">Device Upload & Camera Supported</span>
+                </div>
+
+                {/* Hidden native file input for Product */}
+                <input
+                  type="file"
+                  ref={prodImageInputRef}
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setProdImage(reader.result);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  className="hidden"
+                />
+
+                <div className="mb-2">
+                  <button
+                    type="button"
+                    onClick={() => prodImageInputRef.current?.click()}
+                    className="w-full py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] border border-[#00A896]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Upload Photo from Device / Camera</span>
+                  </button>
+                </div>
+
                 <div className="flex space-x-2">
                   <input
-                    type="url"
+                    type="text"
                     required
                     value={prodImage}
                     onChange={(e) => setProdImage(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    className="flex-1 px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                    placeholder="Or paste image URL (https://...)"
+                    className="flex-1 px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
                   />
                   <img
                     src={prodImage}
                     alt="Preview"
-                    className="w-9 h-9 rounded-xl object-contain bg-gray-100 border border-gray-200 shrink-0"
+                    className="w-9 h-9 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=100&q=80';
                     }}

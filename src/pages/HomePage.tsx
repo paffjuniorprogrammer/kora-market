@@ -5,7 +5,6 @@ import {
   Store, 
   Bike, 
   ShieldCheck, 
-  Users, 
   Star, 
   ArrowRight, 
   ShoppingCart,
@@ -46,19 +45,19 @@ export const HomePage: React.FC = () => {
   return (
     <div className="space-y-6 sm:space-y-8 pb-20 sm:pb-16">
       
-      {/* Hero Banner Section (Clean Mobile & Desktop Layout) */}
+      {/* Hero Banner Section (Clean, Compact, Customer-First) */}
       <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-4">
         <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-r from-[#EBF9F7] via-[#F0FDFB] to-[#D9F4F0] border border-[#00A896]/20 shadow-xs">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-center p-4 sm:p-8 lg:p-12 relative z-10">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-center p-4 sm:p-6 lg:p-8 relative z-10">
             
-            {/* Left Content */}
-            <div className="lg:col-span-7 space-y-3 sm:space-y-5">
-              <div className="inline-flex items-center space-x-1.5 bg-white/80 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-bold text-[#00A896] border border-[#00A896]/20">
+            {/* Left Content - Direct, punchy, no AI fluff */}
+            <div className="md:col-span-7 space-y-2 sm:space-y-3">
+              <div className="inline-flex items-center space-x-1.5 bg-white/90 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-bold text-[#00A896] border border-[#00A896]/20">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#00A896] animate-pulse"></span>
                 <span>Musanze & Kigali Express Shopping</span>
               </div>
 
-              <h1 className="text-2xl sm:text-4xl lg:text-[50px] font-black text-[#0F172A] tracking-tight leading-[1.15]">
+              <h1 className="text-2xl sm:text-3xl lg:text-[42px] font-black text-[#0F172A] tracking-tight leading-[1.15]">
                 Everything you need, <br />
                 from shops <span className="text-[#00A896] relative inline-block">
                   near you
@@ -68,50 +67,22 @@ export const HomePage: React.FC = () => {
                 </span>
               </h1>
 
-              <p className="text-xs sm:text-base text-gray-600 max-w-lg font-medium leading-relaxed">
-                Discover local verified stores. Order fresh food, groceries, electronics & fashion with fast motorcycle delivery to your door.
-              </p>
-
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1 sm:pt-2">
-                <button
-                  onClick={() => setCurrentPage('shops')}
-                  className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold px-5 sm:px-6 py-3 rounded-full text-xs sm:text-sm transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer active:scale-95"
-                >
-                  <ShoppingCart className="w-4 h-4" />
-                  <span>Explore Marketplace</span>
-                  <ArrowRight className="w-4 h-4 ml-1" />
-                </button>
-
-                <button
-                  onClick={() => openLoginModal('seller')}
-                  className="bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 font-bold px-5 sm:px-6 py-3 rounded-full text-xs sm:text-sm transition-all shadow-xs cursor-pointer flex items-center justify-center space-x-2"
-                >
-                  <Store className="w-4 h-4 text-[#00A896]" />
-                  <span>Become a Seller</span>
-                </button>
-              </div>
-
-              {/* Trust Badges */}
-              <div className="flex flex-wrap items-center gap-3 sm:gap-6 pt-2 text-[11px] sm:text-xs font-semibold text-gray-700">
-                <div className="flex items-center space-x-1.5">
-                  <Users className="w-4 h-4 text-[#00A896]" />
-                  <span>10K+ Happy Customers</span>
-                </div>
-                <div className="flex items-center space-x-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#00A896]" />
-                  <span>Verified Rwandan Stores</span>
-                </div>
-                <div className="flex items-center space-x-1.5">
-                  <Bike className="w-4 h-4 text-[#00A896]" />
+              {/* Crisp commerce badges */}
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-semibold text-gray-700">
+                <div className="flex items-center space-x-1.5 bg-white/70 px-2.5 py-1 rounded-full border border-gray-100">
+                  <Bike className="w-3.5 h-3.5 text-[#00A896]" />
                   <span>Express Motorbike Dispatch</span>
+                </div>
+                <div className="flex items-center space-x-1.5 bg-white/70 px-2.5 py-1 rounded-full border border-gray-100">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#00A896]" />
+                  <span>Verified Rwandan Stores</span>
                 </div>
               </div>
             </div>
 
             {/* Right Hero Image */}
-            <div className="lg:col-span-5 relative flex justify-center">
-              <div className="relative w-full max-w-md h-48 sm:h-72 lg:h-[340px] rounded-2xl overflow-hidden shadow-lg border-2 border-white/80">
+            <div className="md:col-span-5 relative flex justify-center">
+              <div className="relative w-full max-w-md h-36 sm:h-44 lg:h-52 rounded-2xl overflow-hidden shadow-md border-2 border-white/80">
                 <img
                   src="https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1000&q=80"
                   alt="Kora Market Rwanda Delivery Rider and Fresh Groceries"
@@ -120,20 +91,15 @@ export const HomePage: React.FC = () => {
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
 
                 {/* Badge Overlay */}
-                <div className="absolute top-3 right-3 bg-[#00A896]/95 backdrop-blur-md text-white px-2.5 sm:px-3 py-1 rounded-2xl shadow-md text-[10px] sm:text-xs font-bold flex items-center space-x-1.5 border border-white/20">
+                <div className="absolute top-2.5 right-2.5 bg-[#00A896]/95 backdrop-blur-md text-white px-2.5 py-0.5 rounded-full shadow-xs text-[10px] sm:text-xs font-bold flex items-center space-x-1 border border-white/20">
                   <Heart className="w-3 h-3 fill-white text-white" />
-                  <span>Shop Local Support Rwanda</span>
+                  <span>Shop Local Rwanda</span>
                 </div>
 
                 {/* Rider Label at bottom */}
-                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white text-[11px] sm:text-xs">
-                  <div className="bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/20">
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-white text-[10px] sm:text-xs">
+                  <div className="bg-black/60 backdrop-blur-md px-2.5 py-0.5 rounded-lg border border-white/20">
                     <span className="font-bold text-[#2DD4BF]">KORA RIDER</span> · Express Delivery
-                  </div>
-                  <div className="flex items-center space-x-1 bg-black/40 px-2 py-1 rounded-full">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-white/40"></span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-white/40"></span>
                   </div>
                 </div>
               </div>

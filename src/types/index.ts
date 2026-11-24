@@ -40,10 +40,51 @@ export interface Shop {
   momoName?: string; // e.g. "FRESH MARKET MUSANZE"
   momoPhone?: string; // e.g. "+250 788 123 456"
   promoBadge?: string;
-  status: 'Active' | 'Pending' | 'Suspended';
+  status: 'Active' | 'Pending' | 'Suspended' | 'Rejected';
   productsCount: number;
   phone: string;
   isVerified?: boolean;
+  // Super Admin Management & Finance Fields
+  code?: string; // e.g. "SHP-101"
+  ownerName?: string;
+  email?: string;
+  totalEarnings?: number; // Total gross earnings processed in system (RWF)
+  unremittedDeliveryFees?: number; // Delivery fees collected by shop not yet returned to agency for riders (RWF)
+  unpaidCommission?: number; // Platform commission amount owed (RWF)
+  commissionRate?: number; // e.g. 5%
+  locationDetails?: {
+    province: string;
+    district: string;
+    sector: string;
+    cell: string;
+    street: string;
+    landmark: string;
+    gpsCoordinates?: string;
+  };
+  documents?: {
+    id: string;
+    title: string;
+    type: 'rdb' | 'id_card' | 'tin' | 'store_photo' | 'momo_proof' | 'license';
+    fileUrl: string;
+    verified: boolean;
+    submittedAt: string;
+  }[];
+  appliedAt?: string;
+  rejectionReason?: string;
+  pausedReason?: string;
+}
+
+export interface SettlementRecord {
+  id: string;
+  shopId: string;
+  shopCode: string;
+  shopName: string;
+  amount: number;
+  type: 'delivery_fees' | 'commission';
+  settledAt: string;
+  recordedBy: string;
+  status: 'Paid';
+  referenceNote?: string;
 }
 
 export interface ShopNotification {
@@ -108,6 +149,7 @@ export interface StaffMember {
   status: 'Active' | 'Inactive';
   createdAt: string;
   lastLogin?: string;
+  permissions?: string[];
 }
 
 export interface MarketplaceAd {
@@ -149,6 +191,9 @@ export interface Order {
   paymentStatus: 'Not paid' | 'Pending verification' | 'Paid' | 'Refunded';
   paymentProofUrl?: string;
   rider?: Rider;
+  riderRating?: number;
+  riderReview?: string;
+  completedByCustomer?: boolean;
 }
 
 export interface WholesaleAccount {
@@ -168,6 +213,12 @@ export interface DeliveryRuleConfig {
   deliveryBaseFee: number;
   ratePerKm: number;
   ratePerKg: number;
+  supportPhone?: string;
+  supportWhatsapp?: string;
+  supportEmail?: string;
+  termsUrl?: string;
+  privacyUrl?: string;
+  refundPolicyUrl?: string;
 }
 
 export type UserRole = 'client' | 'seller' | 'admin';
@@ -181,5 +232,9 @@ export interface User {
   avatar?: string;
   shopId?: string;
   shopName?: string;
+  momoNumber?: string;
+  momoName?: string;
+  gpsAddress?: string;
+  gpsCoords?: { lat: number; lng: number };
 }
 

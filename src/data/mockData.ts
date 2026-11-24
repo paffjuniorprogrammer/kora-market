@@ -1,8 +1,48 @@
-import type { Shop, Product, Rider, Order, WholesaleAccount, DeliveryRuleConfig, RiderWithdrawalRequest, StaffMember, MarketplaceAd } from '../types';
+import type { Shop, Product, Rider, Order, WholesaleAccount, DeliveryRuleConfig, RiderWithdrawalRequest, StaffMember, MarketplaceAd, SettlementRecord } from '../types';
+
+export const INITIAL_SETTLEMENT_RECORDS: SettlementRecord[] = [
+  {
+    id: 'SETTLE-901',
+    shopId: 'shop-fresh-market',
+    shopCode: 'SHP-101',
+    shopName: 'Fresh Market Musanze',
+    amount: 45000,
+    type: 'delivery_fees',
+    settledAt: '2026-11-23 15:30',
+    recordedBy: 'Jean-Luc (Super Admin)',
+    status: 'Paid',
+    referenceNote: 'Remitted cash delivery fees for 30 weekend motorbike trips'
+  },
+  {
+    id: 'SETTLE-902',
+    shopId: 'shop-fresh-market',
+    shopCode: 'SHP-101',
+    shopName: 'Fresh Market Musanze',
+    amount: 32000,
+    type: 'commission',
+    settledAt: '2026-11-22 11:15',
+    recordedBy: 'Jean-Luc (Super Admin)',
+    status: 'Paid',
+    referenceNote: '5% platform commission settled via MoMo Pay'
+  },
+  {
+    id: 'SETTLE-903',
+    shopId: 'shop-tech-corner',
+    shopCode: 'SHP-102',
+    shopName: 'Tech Corner Remera',
+    amount: 25000,
+    type: 'delivery_fees',
+    settledAt: '2026-11-21 17:40',
+    recordedBy: 'Super Admin Brain',
+    status: 'Paid',
+    referenceNote: 'Remitted delivery fees returned for Gasabo express dispatches'
+  }
+];
 
 export const INITIAL_SHOPS: Shop[] = [
   {
     id: 'shop-fresh-market',
+    code: 'SHP-101',
     name: 'Fresh Market',
     tagline: 'Fresh products, better life',
     letter: 'F',
@@ -25,10 +65,26 @@ export const INITIAL_SHOPS: Shop[] = [
     status: 'Active',
     productsCount: 48,
     phone: '+250 788 123 456',
+    ownerName: 'Jean-Paul Mugisha',
+    email: 'mugisha.jp@freshmarket.rw',
+    totalEarnings: 3850000,
+    unremittedDeliveryFees: 28500, // To return to agency for riders
+    unpaidCommission: 42000, // To pay to agency
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Northern Province',
+      district: 'Musanze',
+      sector: 'Muhoza',
+      cell: 'Kigombe',
+      street: 'NM 14 St, Block B #12',
+      landmark: 'Near Musanze Modern Market & BK Branch',
+      gpsCoordinates: '-1.4989, 29.6345'
+    },
     isVerified: true
   },
   {
     id: 'shop-tech-corner',
+    code: 'SHP-102',
     name: 'Tech Corner',
     tagline: 'Smart tech, smart choice',
     letter: 'T',
@@ -44,11 +100,27 @@ export const INITIAL_SHOPS: Shop[] = [
     status: 'Active',
     productsCount: 32,
     phone: '+250 788 345 678',
+    ownerName: 'Emmanuel Habimana',
+    email: 'habimana@techcorner.rw',
+    totalEarnings: 5210000,
+    unremittedDeliveryFees: 15000,
+    unpaidCommission: 65000,
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Kigali City',
+      district: 'Gasabo',
+      sector: 'Remera',
+      cell: 'Rukiri I',
+      street: 'KG 17 Ave #45',
+      landmark: 'Opposite BK Arena main gate',
+      gpsCoordinates: '-1.9536, 30.1127'
+    },
     isVerified: true
   },
   {
     id: 'shop-style-hub',
-    name: 'Style Hub',
+    code: 'SHP-103',
+    name: 'Style Hub Rwanda',
     tagline: 'Fashion for everyone',
     letter: 'S',
     image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=800&q=80',
@@ -63,10 +135,26 @@ export const INITIAL_SHOPS: Shop[] = [
     status: 'Active',
     productsCount: 54,
     phone: '+250 788 234 567',
+    ownerName: 'Claire Uwase',
+    email: 'uwase.claire@stylehub.rw',
+    totalEarnings: 2940000,
+    unremittedDeliveryFees: 36000,
+    unpaidCommission: 38000,
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Kigali City',
+      district: 'Nyarugenge',
+      sector: 'Nyarugenge',
+      cell: 'Kiyovu',
+      street: 'KN 3 Ave, Floor 2, Shop #204',
+      landmark: 'Downtown Commercial Building',
+      gpsCoordinates: '-1.9441, 30.0619'
+    },
     isVerified: true
   },
   {
     id: 'shop-home-plus',
+    code: 'SHP-104',
     name: 'Home Care Plus',
     tagline: 'Modern living & essentials',
     letter: 'H',
@@ -79,13 +167,30 @@ export const INITIAL_SHOPS: Shop[] = [
     reviewsCount: 410,
     openHours: 'Open 8:00 to 19:30',
     promoBadge: '-10% on bundles',
-    status: 'Active',
+    status: 'Suspended',
+    pausedReason: 'Auditing pending delivery fee remittance',
     productsCount: 26,
     phone: '+250 788 456 789',
+    ownerName: 'Patrick Nshimiyimana',
+    email: 'patrick@homecareplus.rw',
+    totalEarnings: 1680000,
+    unremittedDeliveryFees: 48000,
+    unpaidCommission: 24000,
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Kigali City',
+      district: 'Gasabo',
+      sector: 'Gisozi',
+      cell: 'Musezero',
+      street: 'KG 33 Ave, Gisozi Complex',
+      landmark: 'Near ULK University Gate',
+      gpsCoordinates: '-1.9215, 30.0652'
+    },
     isVerified: true
   },
   {
     id: 'shop-green-pharmacy',
+    code: 'SHP-105',
     name: 'Green Pharmacy & Wellness',
     tagline: 'Health & personal care',
     letter: 'G',
@@ -99,12 +204,133 @@ export const INITIAL_SHOPS: Shop[] = [
     openHours: 'Open 24/7',
     promoBadge: 'Free delivery over 20,000 RWF',
     status: 'Pending',
+    appliedAt: '2026-11-23 09:15',
     productsCount: 65,
     phone: '+250 788 567 890',
-    isVerified: true
+    ownerName: 'Dr. Diane Keza',
+    email: 'diane.keza@greenpharm.rw',
+    totalEarnings: 0,
+    unremittedDeliveryFees: 0,
+    unpaidCommission: 0,
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Northern Province',
+      district: 'Musanze',
+      sector: 'Muhoza',
+      cell: 'Ruhengeri',
+      street: 'NM 7 St, Ground Floor',
+      landmark: 'Opposite Ruhengeri Referral Hospital',
+      gpsCoordinates: '-1.4998, 29.6312'
+    },
+    documents: [
+      {
+        id: 'doc-1',
+        title: 'RDB Full Certificate of Registration',
+        type: 'rdb',
+        fileUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-23 09:15'
+      },
+      {
+        id: 'doc-2',
+        title: 'National ID Managing Director (Dr. Diane Keza)',
+        type: 'id_card',
+        fileUrl: 'https://images.unsplash.com/photo-1633409361618-c73427e4e206?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-23 09:16'
+      },
+      {
+        id: 'doc-3',
+        title: 'Rwanda Pharmacy Council License (Ministry of Health)',
+        type: 'license',
+        fileUrl: 'https://images.unsplash.com/photo-1554415707-9e4466a8775e?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-23 09:18'
+      },
+      {
+        id: 'doc-4',
+        title: 'Pharmacy Physical Storefront Photo',
+        type: 'store_photo',
+        fileUrl: 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-23 09:19'
+      }
+    ],
+    isVerified: false
+  },
+  {
+    id: 'shop-kigali-organic',
+    code: 'SHP-106',
+    name: 'Kigali Organic Harvest',
+    tagline: 'Farm fresh organic fruits & vegetables',
+    letter: 'K',
+    image: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=800&q=80',
+    gradient: 'from-[#00A896] to-[#028090]',
+    location: 'Kigali (Kimironko)',
+    district: 'Gasabo',
+    category: 'Groceries',
+    rating: 5.0,
+    reviewsCount: 12,
+    openHours: '06:00 - 20:00',
+    promoBadge: 'Farm Fresh Direct',
+    status: 'Pending',
+    appliedAt: '2026-11-24 08:30',
+    productsCount: 28,
+    phone: '+250 788 912 345',
+    ownerName: 'Aline Mukamana',
+    email: 'aline@kigaliorganic.rw',
+    totalEarnings: 0,
+    unremittedDeliveryFees: 0,
+    unpaidCommission: 0,
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Kigali City',
+      district: 'Gasabo',
+      sector: 'Kimironko',
+      cell: 'Kibagabaga',
+      street: 'KG 154 St, Kimironko Market Gate 2',
+      landmark: 'Next to Kimironko Taxi Park',
+      gpsCoordinates: '-1.9423, 30.1287'
+    },
+    documents: [
+      {
+        id: 'doc-10',
+        title: 'RDB Certificate of Business Registration',
+        type: 'rdb',
+        fileUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-24 08:30'
+      },
+      {
+        id: 'doc-11',
+        title: 'National Identity Card (Aline Mukamana)',
+        type: 'id_card',
+        fileUrl: 'https://images.unsplash.com/photo-1633409361618-c73427e4e206?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-24 08:31'
+      },
+      {
+        id: 'doc-12',
+        title: 'RRA TIN Certificate (9-digit Tax ID)',
+        type: 'tin',
+        fileUrl: 'https://images.unsplash.com/photo-1554415707-9e4466a8775e?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-24 08:32'
+      },
+      {
+        id: 'doc-13',
+        title: 'Storefront & Cold Room Photos',
+        type: 'store_photo',
+        fileUrl: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=600&q=80',
+        verified: true,
+        submittedAt: '2026-11-24 08:33'
+      }
+    ],
+    isVerified: false
   },
   {
     id: 'shop-daily-bakery',
+    code: 'SHP-107',
     name: 'Daily Bakery & Cafe',
     tagline: 'Oven fresh every morning',
     letter: 'D',
@@ -118,8 +344,24 @@ export const INITIAL_SHOPS: Shop[] = [
     openHours: 'Open 6:30 to 20:00',
     promoBadge: 'Fresh coffee & pastry',
     status: 'Suspended',
+    pausedReason: 'Temporarily closed for renovation',
     productsCount: 20,
     phone: '+250 788 678 901',
+    ownerName: 'Fabrice Nzeyimana',
+    email: 'fabrice@dailybakery.rw',
+    totalEarnings: 820000,
+    unremittedDeliveryFees: 8000,
+    unpaidCommission: 12000,
+    commissionRate: 5,
+    locationDetails: {
+      province: 'Western Province',
+      district: 'Rubavu',
+      sector: 'Gisenyi',
+      cell: 'Kivumu',
+      street: 'Avenue de la Coopération #18',
+      landmark: 'Near Lake Kivu Serena Hotel',
+      gpsCoordinates: '-1.6987, 29.2564'
+    },
     isVerified: false
   }
 ];
@@ -511,7 +753,8 @@ export const INITIAL_STAFF_MEMBERS: StaffMember[] = [
     role: 'Super Admin',
     status: 'Active',
     createdAt: '01 Jan 2025',
-    lastLogin: 'Just now'
+    lastLogin: 'Just now',
+    permissions: ['overview', 'orders', 'riders', 'shops', 'ads', 'staff', 'settings']
   },
   {
     id: 'staff-2',
@@ -521,7 +764,8 @@ export const INITIAL_STAFF_MEMBERS: StaffMember[] = [
     role: 'Dispatcher',
     status: 'Active',
     createdAt: '15 Jan 2025',
-    lastLogin: 'Today at 11:20'
+    lastLogin: 'Today at 11:20',
+    permissions: ['overview', 'orders', 'riders']
   },
   {
     id: 'staff-3',
@@ -531,7 +775,8 @@ export const INITIAL_STAFF_MEMBERS: StaffMember[] = [
     role: 'Support Agent',
     status: 'Active',
     createdAt: '01 Feb 2025',
-    lastLogin: 'Today at 09:15'
+    lastLogin: 'Today at 09:15',
+    permissions: ['overview', 'orders', 'shops']
   },
   {
     id: 'staff-4',
@@ -541,7 +786,8 @@ export const INITIAL_STAFF_MEMBERS: StaffMember[] = [
     role: 'Finance Auditor',
     status: 'Active',
     createdAt: '10 Feb 2025',
-    lastLogin: 'Yesterday at 17:30'
+    lastLogin: 'Yesterday at 17:30',
+    permissions: ['overview', 'orders', 'shops', 'settings']
   }
 ];
 
@@ -777,7 +1023,13 @@ export const DEFAULT_DELIVERY_CONFIG: DeliveryRuleConfig = {
   salesCommissionPercent: 5.0,
   deliveryBaseFee: 1500,
   ratePerKm: 350,
-  ratePerKg: 150
+  ratePerKg: 150,
+  supportPhone: '+250 788 999 000',
+  supportWhatsapp: '+250 788 999 001',
+  supportEmail: 'support@koramarket.rw',
+  termsUrl: 'https://koramarket.rw/terms-and-conditions',
+  privacyUrl: 'https://koramarket.rw/privacy-policy',
+  refundPolicyUrl: 'https://koramarket.rw/refund-policy'
 };
 
 export const DEMO_USERS: Record<string, import('../types').User> = {
@@ -787,7 +1039,10 @@ export const DEMO_USERS: Record<string, import('../types').User> = {
     email: 'aline@kora.rw',
     phone: '+250 788 444 888',
     role: 'client',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+    momoNumber: '+250 788 444 888',
+    momoName: 'ALINE MUGISHA',
+    gpsAddress: 'KG 125 St, Kimironko, Kigali'
   },
   seller: {
     id: 'user-seller-1',
