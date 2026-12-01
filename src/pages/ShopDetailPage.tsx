@@ -29,6 +29,27 @@ export const ShopDetailPage: React.FC = () => {
   const [showMobileFilter, setShowMobileFilter] = useState(false);
 
   const shop = shops.find((s) => s.id === selectedShopId) || shops[0];
+
+  if (!shop) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-16 text-center space-y-4">
+        <div className="w-16 h-16 mx-auto rounded-3xl bg-emerald-50 text-[#00A896] flex items-center justify-center">
+          <MapPin className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900">No shop selected or found</h2>
+        <p className="text-sm text-gray-500 max-w-sm mx-auto">
+          The requested shop is not available yet. Please select a shop from the directory.
+        </p>
+        <button
+          onClick={() => setCurrentPage('shops')}
+          className="inline-flex items-center px-5 py-2.5 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+        >
+          Explore Verified Shops
+        </button>
+      </div>
+    );
+  }
+
   const shopProducts = products.filter((p) => p.shopId === shop.id);
 
   const categories = ['All', 'Vegetables', 'Fruits', 'Grains', 'Pantry', 'Electronics', 'Fashion', 'Home'];

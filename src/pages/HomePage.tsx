@@ -26,7 +26,9 @@ export const HomePage: React.FC = () => {
     products, 
     addToCart, 
     setActiveCategory,
-    openLoginModal 
+    openShopApplicationModal,
+    openRiderApplicationModal,
+    currentUser
   } = useMarketplace();
 
   // Popular products matching image
@@ -77,6 +79,35 @@ export const HomePage: React.FC = () => {
                   <ShieldCheck className="w-3.5 h-3.5 text-[#00A896]" />
                   <span>Verified Rwandan Stores</span>
                 </div>
+              </div>
+
+              {/* Action Buttons for Becoming a Rider or Shop Partner */}
+              <div className="pt-2 sm:pt-3 flex flex-wrap items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={openShopApplicationModal}
+                  className="inline-flex items-center space-x-2 bg-[#00A896] hover:bg-[#008B7A] text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-[#00A896]/20 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                >
+                  <Store className="w-4 h-4 text-white shrink-0" />
+                  <span>
+                    {currentUser?.shopApplicationStatus
+                      ? `Shop Status: ${currentUser.shopApplicationStatus}`
+                      : 'Register Your Shop'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={openRiderApplicationModal}
+                  className="inline-flex items-center space-x-2 bg-white hover:bg-[#E6F7F5] text-[#007A6D] border-2 border-[#00A896]/30 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                >
+                  <Bike className="w-4 h-4 text-[#00A896] shrink-0" />
+                  <span>
+                    {currentUser?.riderApplicationStatus
+                      ? `Rider Status: ${currentUser.riderApplicationStatus}`
+                      : 'Become a Delivery Rider'}
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -167,64 +198,76 @@ export const HomePage: React.FC = () => {
           </button>
         </div>
 
-        {/* 2-Columns on Mobile, 4-Columns on Desktop */}
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
-          {popularProducts.map((product) => (
-            <div
-              key={product.id}
-              className="bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-gray-100 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between group"
-            >
-              <div>
-                {/* Product Photo Container */}
-                <div className="relative w-full h-32 sm:h-44 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-50 flex items-center justify-center p-2 mb-2 sm:mb-3">
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                    loading="lazy"
-                  />
-                  {product.discount && (
-                    <span className="absolute top-2 left-2 bg-[#EF4444] text-white text-[9px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-full shadow-xs">
-                      {product.discount}
-                    </span>
-                  )}
-                  <span className="absolute bottom-2 right-2 text-[10px] font-semibold text-gray-500 bg-white/90 px-1.5 py-0.5 rounded-md hidden sm:inline-block">
-                    {product.category}
-                  </span>
-                </div>
-
-                {/* Product Meta */}
-                <div className="space-y-0.5 sm:space-y-1">
-                  <div className="text-[10px] text-gray-400 truncate">{product.shopName}</div>
-                  <h3 className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors leading-snug line-clamp-2 h-8 sm:h-10">
-                    {product.name}
-                  </h3>
-
-                  <div className="flex items-center space-x-1 text-[11px] sm:text-xs">
-                    <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
-                    <span className="font-bold text-gray-800">{product.rating}</span>
-                    <span className="text-gray-400">({product.reviewsCount})</span>
-                  </div>
-
-                  <div className="text-xs sm:text-base font-extrabold text-[#0F172A] pt-0.5">
-                    {product.price.toLocaleString()} RWF
-                  </div>
-                </div>
-              </div>
-
-              {/* Add to Cart Button */}
-              <div className="pt-2 sm:pt-3">
-                <button
-                  onClick={() => addToCart(product)}
-                  className="w-full bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-1.5 sm:py-2.5 px-2 rounded-xl sm:rounded-full text-[11px] sm:text-xs transition-all shadow-xs flex items-center justify-center space-x-1 cursor-pointer active:scale-95"
-                >
-                  <ShoppingCart className="w-3.5 h-3.5" />
-                  <span>Add to Cart</span>
-                </button>
-              </div>
+        {/* Products Grid or Empty State */}
+        {popularProducts.length === 0 ? (
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-gray-100 text-center space-y-2.5">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 text-[#00A896] flex items-center justify-center">
+              <ShoppingBag className="w-6 h-6" />
             </div>
-          ))}
-        </div>
+            <h3 className="text-sm sm:text-base font-bold text-gray-900">No products available yet</h3>
+            <p className="text-xs text-gray-500 max-w-md mx-auto">
+              Real products will appear here as soon as registered and approved shops add their items to Kora Market.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
+            {popularProducts.map((product) => (
+              <div
+                key={product.id}
+                className="bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-gray-100 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between group"
+              >
+                <div>
+                  {/* Product Photo Container */}
+                  <div className="relative w-full h-32 sm:h-44 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-50 flex items-center justify-center p-2 mb-2 sm:mb-3">
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                      loading="lazy"
+                    />
+                    {product.discount && (
+                      <span className="absolute top-2 left-2 bg-[#EF4444] text-white text-[9px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-full shadow-xs">
+                        {product.discount}
+                      </span>
+                    )}
+                    <span className="absolute bottom-2 right-2 text-[10px] font-semibold text-gray-500 bg-white/90 px-1.5 py-0.5 rounded-md hidden sm:inline-block">
+                      {product.category}
+                    </span>
+                  </div>
+
+                  {/* Product Meta */}
+                  <div className="space-y-0.5 sm:space-y-1">
+                    <div className="text-[10px] text-gray-400 truncate">{product.shopName}</div>
+                    <h3 className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors leading-snug line-clamp-2 h-8 sm:h-10">
+                      {product.name}
+                    </h3>
+
+                    <div className="flex items-center space-x-1 text-[11px] sm:text-xs">
+                      <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                      <span className="font-bold text-gray-800">{product.rating}</span>
+                      <span className="text-gray-400">({product.reviewsCount})</span>
+                    </div>
+
+                    <div className="text-xs sm:text-base font-extrabold text-[#0F172A] pt-0.5">
+                      {product.price.toLocaleString()} RWF
+                    </div>
+                  </div>
+                </div>
+
+                {/* Add to Cart Button */}
+                <div className="pt-2 sm:pt-3">
+                  <button
+                    onClick={() => addToCart(product)}
+                    className="w-full bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-1.5 sm:py-2.5 px-2 rounded-xl sm:rounded-full text-[11px] sm:text-xs transition-all shadow-xs flex items-center justify-center space-x-1 cursor-pointer active:scale-95"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    <span>Add to Cart</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* "Shop local" Section */}
@@ -245,66 +288,88 @@ export const HomePage: React.FC = () => {
           </button>
         </div>
 
-        {/* 3 Shop Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-5">
-          {shops.slice(0, 3).map((shop) => (
-            <div
-              key={shop.id}
-              onClick={() => navigateToShop(shop.id)}
-              className="bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
-            >
-              <div>
-                {/* Storefront Image */}
-                <div className="h-36 sm:h-44 w-full overflow-hidden relative">
-                  <img
-                    src={shop.image}
-                    alt={shop.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    loading="lazy"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
-                  
-                  {shop.isVerified && (
-                    <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#00A896] px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold flex items-center space-x-1 shadow-sm">
-                      <CheckCircle2 className="w-3 h-3 text-[#00A896]" />
-                      <span>Verified</span>
-                    </div>
-                  )}
-
-                  <div className="absolute bottom-2.5 right-2.5 bg-black/60 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded-md font-semibold">
-                    {shop.openHours}
-                  </div>
-                </div>
-
-                {/* Shop Details */}
-                <div className="p-3.5 sm:p-4 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm sm:text-base font-bold text-gray-900 group-hover:text-[#00A896] transition-colors truncate">
-                      {shop.name}
-                    </h3>
-                    <div className="flex items-center space-x-1 text-xs shrink-0">
-                      <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                      <span className="font-bold text-gray-800">{shop.rating}</span>
-                    </div>
-                  </div>
-                  
-                  <p className="text-xs text-gray-500 truncate">{shop.tagline || shop.location}</p>
-                  <p className="text-[11px] text-[#00A896] font-semibold">{shop.promoBadge}</p>
-                </div>
-              </div>
-
-              {/* Visit Shop Button */}
-              <div className="px-3.5 pb-3.5 sm:px-4 sm:pb-4">
-                <button
-                  className="w-full bg-[#00A896] group-hover:bg-[#008B7A] text-white font-bold py-2 px-3 rounded-xl sm:rounded-full text-xs transition-colors flex items-center justify-center space-x-1.5"
-                >
-                  <span>Visit Shop Products</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+        {/* Shops Grid or Empty State */}
+        {shops.length === 0 ? (
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-gray-100 text-center space-y-3">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-teal-50 text-[#00A896] flex items-center justify-center">
+              <Store className="w-6 h-6" />
             </div>
-          ))}
-        </div>
+            <h3 className="text-sm sm:text-base font-bold text-gray-900">No verified shops listed yet</h3>
+            <p className="text-xs text-gray-500 max-w-md mx-auto">
+              Are you a merchant or store owner in Musanze, Kigali, or across Rwanda? Register your shop to sell to thousands of local customers.
+            </p>
+            <div>
+              <button
+                type="button"
+                onClick={openShopApplicationModal}
+                className="inline-flex items-center space-x-1.5 bg-[#00A896] hover:bg-[#008B7A] text-white px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Store className="w-3.5 h-3.5" />
+                <span>Register Your Shop</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-5">
+            {shops.slice(0, 3).map((shop) => (
+              <div
+                key={shop.id}
+                onClick={() => navigateToShop(shop.id)}
+                className="bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
+              >
+                <div>
+                  {/* Storefront Image */}
+                  <div className="h-36 sm:h-44 w-full overflow-hidden relative">
+                    <img
+                      src={shop.image}
+                      alt={shop.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      loading="lazy"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
+                    
+                    {shop.isVerified && (
+                      <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#00A896] px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold flex items-center space-x-1 shadow-sm">
+                        <CheckCircle2 className="w-3 h-3 text-[#00A896]" />
+                        <span>Verified</span>
+                      </div>
+                    )}
+
+                    <div className="absolute bottom-2.5 right-2.5 bg-black/60 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded-md font-semibold">
+                      {shop.openHours}
+                    </div>
+                  </div>
+
+                  {/* Shop Details */}
+                  <div className="p-3.5 sm:p-4 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm sm:text-base font-bold text-gray-900 group-hover:text-[#00A896] transition-colors truncate">
+                        {shop.name}
+                      </h3>
+                      <div className="flex items-center space-x-1 text-xs shrink-0">
+                        <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                        <span className="font-bold text-gray-800">{shop.rating}</span>
+                      </div>
+                    </div>
+                    
+                    <p className="text-xs text-gray-500 truncate">{shop.tagline || shop.location}</p>
+                    <p className="text-[11px] text-[#00A896] font-semibold">{shop.promoBadge}</p>
+                  </div>
+                </div>
+
+                {/* Visit Shop Button */}
+                <div className="px-3.5 pb-3.5 sm:px-4 sm:pb-4">
+                  <button
+                    className="w-full bg-[#00A896] group-hover:bg-[#008B7A] text-white font-bold py-2 px-3 rounded-xl sm:rounded-full text-xs transition-colors flex items-center justify-center space-x-1.5"
+                  >
+                    <span>Visit Shop Products</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Feature Strip */}
@@ -376,14 +441,6 @@ export const HomePage: React.FC = () => {
         <div className="border-t border-gray-200 pt-4 pb-6 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-2 sm:gap-3">
           <p>© 2026 KORA MARKET Rwanda. All rights reserved.</p>
           <div className="flex items-center space-x-3 text-[11px] sm:text-xs">
-            <button onClick={() => openLoginModal('seller')} className="hover:text-[#00A896] cursor-pointer font-semibold">
-              Shop Owner Login
-            </button>
-            <span>·</span>
-            <button onClick={() => openLoginModal('admin')} className="hover:text-[#00A896] cursor-pointer font-semibold">
-              Super Admin
-            </button>
-            <span>·</span>
             <button className="hover:text-gray-900 cursor-pointer">Help & Terms</button>
           </div>
         </div>

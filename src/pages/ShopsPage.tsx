@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { Search, Star, MapPin, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Search, Star, MapPin, CheckCircle2, ArrowRight, Store } from 'lucide-react';
 
 export const ShopsPage: React.FC = () => {
   const { 
     shops, 
     navigateToShop, 
     globalSearch, 
-    setGlobalSearch,
-    activeCategory,
-    setActiveCategory 
+    setGlobalSearch, 
+    activeCategory, 
+    setActiveCategory,
+    openShopApplicationModal 
   } = useMarketplace();
 
   const [minPrice, setMinPrice] = useState<string>('0');
@@ -126,71 +127,94 @@ export const ShopsPage: React.FC = () => {
         )}
       </div>
 
-      {/* Shops Grid with Real Photos & Verified Badges */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredShops.map((shop) => (
-          <div
-            key={shop.id}
-            onClick={() => navigateToShop(shop.id)}
-            className="bg-white rounded-3xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
-          >
-            <div>
-              {/* Storefront Image */}
-              <div className="h-44 w-full overflow-hidden relative">
-                <img
-                  src={shop.image}
-                  alt={shop.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent"></div>
-
-                {shop.isVerified && (
-                  <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-md text-[#00A896] px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center space-x-1 shadow-sm">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#00A896]" />
-                    <span>Verified</span>
-                  </div>
-                )}
-
-                {shop.promoBadge && (
-                  <span className="absolute bottom-3 left-3 bg-[#00A896] text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-xs">
-                    {shop.promoBadge}
-                  </span>
-                )}
-              </div>
-
-              {/* Title & Info */}
-              <div className="p-4 space-y-1">
-                <div className="flex items-start justify-between gap-1">
-                  <h3 className="text-base font-bold text-gray-900 group-hover:text-[#00A896] transition-colors leading-tight">
-                    {shop.name}
-                  </h3>
-                  <div className="flex items-center space-x-1 bg-[#FFF9E6] px-2 py-0.5 rounded-md text-xs font-bold text-amber-700 shrink-0">
-                    <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                    <span>{shop.rating}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center space-x-1 text-xs text-gray-500 pt-0.5">
-                  <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                  <span>{shop.location}</span>
-                </div>
-
-                <p className="text-xs text-gray-500">
-                  {shop.category} · {shop.reviewsCount} reviews · {shop.productsCount} products
-                </p>
-              </div>
-            </div>
-
-            {/* Visit Shop Button */}
-            <div className="px-4 pb-4">
-              <button className="w-full bg-[#00A896] group-hover:bg-[#008B7A] text-white font-bold py-2.5 px-4 rounded-full text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-xs">
-                <span>Visit Shop</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+      {/* Shops Grid with Real Photos & Verified Badges or Empty State */}
+      {filteredShops.length === 0 ? (
+        <div className="bg-white rounded-3xl p-8 sm:p-12 border border-gray-100 text-center space-y-3">
+          <div className="w-14 h-14 mx-auto rounded-3xl bg-teal-50 text-[#00A896] flex items-center justify-center">
+            <Store className="w-7 h-7" />
           </div>
-        ))}
-      </div>
+          <h3 className="text-base sm:text-lg font-bold text-gray-900">No shops found</h3>
+          <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto">
+            {globalSearch || activeCategory !== 'All'
+              ? 'No shops matched your search or category filter. Try clearing your search.'
+              : 'No verified shops are listed yet. Apply to open and manage your shop on Kora Market!'}
+          </p>
+          <div className="pt-1">
+            <button
+              onClick={openShopApplicationModal}
+              className="inline-flex items-center space-x-1.5 bg-[#00A896] hover:bg-[#008B7A] text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Store className="w-4 h-4" />
+              <span>Register Your Shop</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredShops.map((shop) => (
+            <div
+              key={shop.id}
+              onClick={() => navigateToShop(shop.id)}
+              className="bg-white rounded-3xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
+            >
+              <div>
+                {/* Storefront Image */}
+                <div className="h-44 w-full overflow-hidden relative">
+                  <img
+                    src={shop.image}
+                    alt={shop.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent"></div>
+
+                  {shop.isVerified && (
+                    <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-md text-[#00A896] px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center space-x-1 shadow-sm">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#00A896]" />
+                      <span>Verified</span>
+                    </div>
+                  )}
+
+                  {shop.promoBadge && (
+                    <span className="absolute bottom-3 left-3 bg-[#00A896] text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-xs">
+                      {shop.promoBadge}
+                    </span>
+                  )}
+                </div>
+
+                {/* Title & Info */}
+                <div className="p-4 space-y-1">
+                  <div className="flex items-start justify-between gap-1">
+                    <h3 className="text-base font-bold text-gray-900 group-hover:text-[#00A896] transition-colors leading-tight">
+                      {shop.name}
+                    </h3>
+                    <div className="flex items-center space-x-1 bg-[#FFF9E6] px-2 py-0.5 rounded-md text-xs font-bold text-amber-700 shrink-0">
+                      <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                      <span>{shop.rating}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-1 text-xs text-gray-500 pt-0.5">
+                    <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                    <span>{shop.location}</span>
+                  </div>
+
+                  <p className="text-xs text-gray-500">
+                    {shop.category} · {shop.reviewsCount} reviews · {shop.productsCount} products
+                  </p>
+                </div>
+              </div>
+
+              {/* Visit Shop Button */}
+              <div className="px-4 pb-4">
+                <button className="w-full bg-[#00A896] group-hover:bg-[#008B7A] text-white font-bold py-2.5 px-4 rounded-full text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-xs">
+                  <span>Visit Shop</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

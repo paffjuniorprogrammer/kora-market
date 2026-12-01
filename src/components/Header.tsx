@@ -33,7 +33,8 @@ export const Header: React.FC = () => {
     currentUser,
     openLoginModal,
     logoutUser,
-    switchPortal
+    openShopApplicationModal,
+    openRiderApplicationModal
   } = useMarketplace();
 
   const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
@@ -70,34 +71,6 @@ export const Header: React.FC = () => {
           <span className="truncate">🇷🇼 <strong>Kora Market</strong>: Express motorcycle delivery across Musanze & Kigali · Supporting local Rwandan shops</span>
         </div>
 
-        {/* Quick Portal Switcher for Testing/Dev on Desktop */}
-        <div className="hidden lg:flex items-center space-x-3 text-[11px] shrink-0 font-semibold">
-          <span className="text-gray-400">Portal:</span>
-          <button
-            onClick={() => switchPortal('client')}
-            className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
-              currentUser?.role === 'client' ? 'bg-[#00A896] text-white font-bold' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Client
-          </button>
-          <button
-            onClick={() => switchPortal('seller')}
-            className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
-              currentUser?.role === 'seller' ? 'bg-[#028090] text-white font-bold' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Shop Dashboard
-          </button>
-          <button
-            onClick={() => switchPortal('admin')}
-            className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
-              currentUser?.role === 'admin' ? 'bg-[#4C1D95] text-white font-bold' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Super Admin
-          </button>
-        </div>
       </div>
 
       {/* Main Top Header matching KORA MARKET Branding */}
@@ -194,11 +167,17 @@ export const Header: React.FC = () => {
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
                   className="flex items-center space-x-2 px-2.5 py-1.5 rounded-full hover:bg-gray-100 transition-colors cursor-pointer text-left"
                 >
-                  <img
-                    src={currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80'}
-                    alt={currentUser.name}
-                    className="w-7 h-7 rounded-full object-cover ring-2 ring-[#00A896]/30"
-                  />
+                  {currentUser.avatar ? (
+                    <img
+                      src={currentUser.avatar}
+                      alt={currentUser.name}
+                      className="w-7 h-7 rounded-full object-cover ring-2 ring-[#00A896]/30"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-full bg-[#00A896] text-white text-xs font-extrabold flex items-center justify-center ring-2 ring-[#00A896]/25">
+                      {(currentUser.name || 'U').trim().charAt(0).toUpperCase()}
+                    </div>
+                  )}
                   <div className="hidden lg:block leading-tight">
                     <div className="text-xs font-bold text-gray-800 truncate max-w-[100px]">
                       {currentUser.name}
@@ -242,21 +221,52 @@ export const Header: React.FC = () => {
                       <span>My Orders & Live Tracking</span>
                     </button>
 
-                    <button
-                      onClick={() => openLoginModal('seller')}
-                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
-                    >
-                      <Store className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Shop Dashboard Portal</span>
-                    </button>
+                    {currentUser.role === 'seller' && (
+                      <button
+                        onClick={() => handleNav('seller')}
+                        className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                      >
+                        <Store className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Shop Dashboard</span>
+                      </button>
+                    )}
 
-                    <button
-                      onClick={() => openLoginModal('admin')}
-                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-                      <span>Super Admin Portal</span>
-                    </button>
+                    {currentUser.role === 'admin' && (
+                      <button
+                        onClick={() => handleNav('admin')}
+                        className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                        <span>Super Admin Portal</span>
+                      </button>
+                    )}
+
+                    {currentUser.role === 'client' && (
+                      <>
+                        <button
+                          onClick={openShopApplicationModal}
+                          className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                        >
+                          <Store className="w-3.5 h-3.5 text-blue-600" />
+                          <span>
+                            {currentUser.shopApplicationStatus
+                              ? `Shop application: ${currentUser.shopApplicationStatus}`
+                              : 'Apply to open a shop'}
+                          </span>
+                        </button>
+                        <button
+                          onClick={openRiderApplicationModal}
+                          className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                        >
+                          <Bike className="w-3.5 h-3.5 text-[#00A896]" />
+                          <span>
+                            {currentUser.riderApplicationStatus
+                              ? `Rider application: ${currentUser.riderApplicationStatus}`
+                              : 'Apply to become a rider'}
+                          </span>
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   <div className="border-t border-gray-100 pt-1">
@@ -274,11 +284,18 @@ export const Header: React.FC = () => {
 
             {/* "Become a Seller" Button */}
             <button
-              onClick={() => openLoginModal('seller')}
+              onClick={openShopApplicationModal}
               className="bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold px-3.5 py-2 rounded-full transition-all shadow-xs hover:shadow-md cursor-pointer active:scale-95 hidden md:flex items-center space-x-1"
             >
               <Briefcase className="w-3.5 h-3.5" />
               <span>Sell on Kora</span>
+            </button>
+            <button
+              onClick={openRiderApplicationModal}
+              className="hidden lg:flex items-center space-x-1 rounded-full border border-[#00A896]/25 px-3 py-2 text-xs font-bold text-[#007A6D] transition-colors hover:bg-[#E6F7F5]"
+            >
+              <Bike className="h-3.5 w-3.5" />
+              <span>Become a rider</span>
             </button>
 
             {/* Shopping Cart Button */}
@@ -389,15 +406,6 @@ export const Header: React.FC = () => {
               </span>
             </button>
 
-            {/* Subtle Seller link for vendors */}
-            <button
-              onClick={() => openLoginModal('seller')}
-              className="flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 text-white/80 hover:text-white hover:bg-white/10 cursor-pointer ml-auto"
-            >
-              <Briefcase className="w-3.5 h-3.5" />
-              <span>Shop Owner Portal</span>
-            </button>
-
           </div>
         </div>
       </div>
@@ -487,39 +495,39 @@ export const Header: React.FC = () => {
               </button>
             </div>
             
-            {/* Portals & Management Cards */}
+            {/* Partner Applications */}
             <div className="pt-2 border-t border-gray-100 space-y-2">
               <div className="text-[10px] uppercase font-black text-gray-400 tracking-wider px-1">
-                Portals & Management
+                Partner Applications
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    openLoginModal('seller');
+                    openShopApplicationModal();
                   }}
                   className="p-3 rounded-2xl text-left bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-100 transition-colors cursor-pointer space-y-1.5"
                 >
                   <div className="w-7 h-7 rounded-xl bg-[#056B4E] text-white flex items-center justify-center shadow-xs">
                     <Store className="w-3.5 h-3.5" />
                   </div>
-                  <div className="text-xs font-bold text-gray-900 leading-tight">Shop Portal</div>
-                  <div className="text-[10px] text-gray-500">Merchant Dashboard</div>
+                  <div className="text-xs font-bold text-gray-900 leading-tight">Register Shop</div>
+                  <div className="text-[10px] text-gray-500">Apply to sell products</div>
                 </button>
 
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    openLoginModal('admin');
+                    openRiderApplicationModal();
                   }}
-                  className="p-3 rounded-2xl text-left bg-purple-50/70 hover:bg-purple-50 border border-purple-100 transition-colors cursor-pointer space-y-1.5"
+                  className="p-3 rounded-2xl text-left bg-teal-50/70 hover:bg-teal-50 border border-teal-100 transition-colors cursor-pointer space-y-1.5"
                 >
-                  <div className="w-7 h-7 rounded-xl bg-purple-700 text-white flex items-center justify-center shadow-xs">
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                  <div className="w-7 h-7 rounded-xl bg-[#00A896] text-white flex items-center justify-center shadow-xs">
+                    <Bike className="w-3.5 h-3.5" />
                   </div>
-                  <div className="text-xs font-bold text-gray-900 leading-tight">Admin Brain</div>
-                  <div className="text-[10px] text-gray-500">Platform Control</div>
+                  <div className="text-xs font-bold text-gray-900 leading-tight">Become Rider</div>
+                  <div className="text-[10px] text-gray-500">Motorcycle dispatch</div>
                 </button>
               </div>
             </div>

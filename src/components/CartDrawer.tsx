@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, Bike, ShieldCheck, MapPin, Phone, User } from 'lucide-react';
 
 export const CartDrawer: React.FC = () => {
   const {
+    currentUser,
     isCartOpen,
     setIsCartOpen,
     cart,
@@ -14,20 +15,34 @@ export const CartDrawer: React.FC = () => {
     cartDeliveryFee,
     cartGrandTotal,
     checkoutCart,
+    openLoginModal,
+    showToast,
     shops
   } = useMarketplace();
 
   const [isCheckingOut, setIsCheckingOut] = useState(false);
-  const [customerName, setCustomerName] = useState('Aline M.');
-  const [customerPhone, setCustomerPhone] = useState('+250 788 444 888');
-  const [deliveryAddress, setDeliveryAddress] = useState('KG 125 St, Kimironko, Kigali');
-  const [deliveryNotes, setDeliveryNotes] = useState('Near Kimironko Market gate 2');
+  const [customerName, setCustomerName] = useState(currentUser?.name || '');
+  const [customerPhone, setCustomerPhone] = useState(currentUser?.phone || '');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
+
+  useEffect(() => {
+    if (currentUser) {
+      if (!customerName) setCustomerName(currentUser.name || '');
+      if (!customerPhone) setCustomerPhone(currentUser.phone || '');
+    }
+  }, [currentUser]);
 
   if (!isCartOpen) return null;
 
-  const handleConfirmOrder = (e: React.FormEvent) => {
+  const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    checkoutCart(customerName, customerPhone, deliveryAddress);
+    if (!currentUser) {
+      openLoginModal();
+      showToast('Please sign in or create an account to place an order.', 'info');
+      return;
+    }
+    await checkoutCart(customerName, customerPhone, deliveryAddress, deliveryNotes);
     setIsCheckingOut(false);
   };
 

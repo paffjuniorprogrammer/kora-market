@@ -28,16 +28,18 @@ import {
   PanelLeft,
   Camera,
   LogOut,
-  ShieldCheck
 } from 'lucide-react';
-import type { Product, Order, Shop } from '../types';
+import type { Product, Order } from '../types';
+import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
+import { getSignedProofUrl } from '../lib/supabase';
 
 export const SellerDashboard: React.FC = () => {
   const { 
     products, 
     orders, 
     wholesaleAccounts, 
-    markOrderPaid, 
+    markOrderPaid,
+    rejectPaymentProof,
     cancelOrder, 
     updateOrderStatus,
     toggleProductStatus,
@@ -52,7 +54,7 @@ export const SellerDashboard: React.FC = () => {
     markNotificationRead,
     markAllNotificationsRead,
     showToast,
-    switchPortal,
+    setCurrentPage,
     currentUser,
     logoutUser
   } = useMarketplace();
@@ -87,7 +89,7 @@ export const SellerDashboard: React.FC = () => {
   const logoImageInputRef = useRef<HTMLInputElement>(null);
 
   // Shop details (Fresh Market)
-  const currentShop: Shop = shops.find((s) => s.id === 'shop-fresh-market') || shops[0];
+  const currentShop = shops.find((shop) => shop.id === currentUser?.shopId);
 
   // Notification Drawer State
   const [showNotifications, setShowNotifications] = useState(false);
@@ -146,19 +148,19 @@ export const SellerDashboard: React.FC = () => {
   const [previewProofModalUrl, setPreviewProofModalUrl] = useState<string | null>(null);
 
   // Settings State
-  const [settingsBannerImage, setSettingsBannerImage] = useState(currentShop.bannerImage || currentShop.image);
-  const [settingsLogoImage, setSettingsLogoImage] = useState(currentShop.image);
-  const [settingsOpenTime, setSettingsOpenTime] = useState(currentShop.openTime || '07:00');
-  const [settingsCloseTime, setSettingsCloseTime] = useState(currentShop.closeTime || '21:00');
-  const [settingsIsOpen, setSettingsIsOpen] = useState(currentShop.isOpen ?? true);
-  const [settingsMomoCode, setSettingsMomoCode] = useState(currentShop.momoCode || '543210');
-  const [settingsMomoName, setSettingsMomoName] = useState(currentShop.momoName || 'FRESH MARKET MUSANZE LTD');
-  const [settingsMomoPhone, setSettingsMomoPhone] = useState(currentShop.momoPhone || '+250 788 123 456');
-  const [settingsTagline, setSettingsTagline] = useState(currentShop.tagline || 'Fresh products, better life');
+  const [settingsBannerImage, setSettingsBannerImage] = useState(currentShop?.bannerImage || currentShop?.image || '');
+  const [settingsLogoImage, setSettingsLogoImage] = useState(currentShop?.image || '');
+  const [settingsOpenTime, setSettingsOpenTime] = useState(currentShop?.openTime || '07:00');
+  const [settingsCloseTime, setSettingsCloseTime] = useState(currentShop?.closeTime || '21:00');
+  const [settingsIsOpen, setSettingsIsOpen] = useState(currentShop?.isOpen ?? true);
+  const [settingsMomoCode, setSettingsMomoCode] = useState(currentShop?.momoCode || '');
+  const [settingsMomoName, setSettingsMomoName] = useState(currentShop?.momoName || '');
+  const [settingsMomoPhone, setSettingsMomoPhone] = useState(currentShop?.momoPhone || '');
+  const [settingsTagline, setSettingsTagline] = useState(currentShop?.tagline || '');
 
   // Filter products for Fresh Market
-  const sellerProducts = products.filter((p) => p.shopId === 'shop-fresh-market');
-  const sellerOrders = orders.filter((o) => o.shopId === 'shop-fresh-market');
+  const sellerProducts = products.filter((product) => product.shopId === currentShop?.id);
+  const sellerOrders = orders.filter((order) => order.shopId === currentShop?.id);
 
   // Calculations for Overview Tab
   const completedOrders = sellerOrders.filter((o) => o.status === 'Delivered');
@@ -188,12 +190,12 @@ export const SellerDashboard: React.FC = () => {
   const categoriesList = ['All', 'Vegetables', 'Fruits', 'Grains', 'Pantry', 'Drinks', 'Home', 'Health', 'Fashion', 'Electronics'];
 
   // Handle Create or Update Product
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prodName.trim()) return;
 
-    if (editingProduct) {
-      updateProduct(editingProduct.id, {
+    try {
+      const productData = {
         name: prodName,
         category: prodCategory,
         unit: prodUnit,
@@ -203,21 +205,16 @@ export const SellerDashboard: React.FC = () => {
         discount: prodDiscount.trim() || undefined,
         image: prodImage,
         description: prodDescription
-      });
-      setEditingProduct(null);
-    } else {
-      addNewProduct({
-        name: prodName,
-        category: prodCategory,
-        unit: prodUnit,
-        purchasePrice: Number(prodPurchasePrice),
-        price: Number(prodSellingPrice),
-        stock: Number(prodStock),
-        discount: prodDiscount.trim() || undefined,
-        image: prodImage,
-        description: prodDescription
-      });
+      };
+      if (editingProduct) {
+        await updateProduct(editingProduct.id, productData);
+        setEditingProduct(null);
+      } else {
+        await addNewProduct(productData);
+      }
       setShowAddProductModal(false);
+    } catch {
+      return;
     }
 
     // Reset Form
@@ -256,7 +253,8 @@ export const SellerDashboard: React.FC = () => {
   // Handle Save Shop Settings
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    updateShopSettings('shop-fresh-market', {
+    if (!currentShop) return;
+    updateShopSettings(currentShop.id, {
       bannerImage: settingsBannerImage,
       image: settingsLogoImage,
       openTime: settingsOpenTime,
@@ -286,6 +284,23 @@ export const SellerDashboard: React.FC = () => {
     if (orderFilterTab === 'cancelled') return ord.status === 'Cancelled';
     return true;
   });
+
+  if (!currentShop) {
+    return (
+      <div className="max-w-3xl mx-auto px-6 py-16 text-center">
+        <h1 className="text-xl font-black text-gray-900">Shop data is not available</h1>
+        <p className="mt-2 text-sm text-gray-600">
+          Your approved shop could not be loaded. Refresh the page or contact support.
+        </p>
+        <button
+          onClick={() => setCurrentPage('home')}
+          className="mt-5 px-4 py-2 rounded-xl bg-[#00A896] text-white font-bold"
+        >
+          Return to marketplace
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-24">
@@ -346,7 +361,7 @@ export const SellerDashboard: React.FC = () => {
             
             {/* View Storefront Button */}
             <button
-              onClick={() => navigateToShop('shop-fresh-market')}
+              onClick={() => navigateToShop(currentShop.id)}
               className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] rounded-xl text-xs font-semibold transition-colors border border-[#00A896]/20 cursor-pointer"
               title="Preview shop in customer mode"
             >
@@ -354,24 +369,14 @@ export const SellerDashboard: React.FC = () => {
               <span>Storefront</span>
             </button>
 
-            {/* Quick Portal Switcher: Client Marketplace */}
+            {/* Return to the marketplace without changing account permissions */}
             <button
-              onClick={() => switchPortal('client')}
+              onClick={() => setCurrentPage('home')}
               className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
               title="Switch to Customer Marketplace"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#00A896]" />
               <span>Marketplace</span>
-            </button>
-
-            {/* Quick Portal Switcher: Super Admin */}
-            <button
-              onClick={() => switchPortal('admin')}
-              className="hidden md:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
-              title="Switch to Super Admin Brain"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#056B4E]" />
-              <span>Admin Brain</span>
             </button>
 
             {/* Notification Button */}
@@ -990,7 +995,7 @@ export const SellerDashboard: React.FC = () => {
                             {/* Status: Enabled / Disabled */}
                             <td className="py-3 px-3 whitespace-nowrap">
                               <button
-                                onClick={() => toggleProductStatus(prod.id)}
+                                onClick={() => { void toggleProductStatus(prod.id).catch(() => undefined); }}
                                 className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
                                   prod.status === 'Enabled'
                                     ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
@@ -1014,7 +1019,7 @@ export const SellerDashboard: React.FC = () => {
                                 <button
                                   onClick={() => {
                                     if (window.confirm(`Delete product "${prod.name}"?`)) {
-                                      deleteProduct(prod.id);
+                                      void deleteProduct(prod.id).catch(() => undefined);
                                     }
                                   }}
                                   className="p-1.5 rounded-xl text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
@@ -1132,9 +1137,10 @@ export const SellerDashboard: React.FC = () => {
                           <td className="py-3 px-3 whitespace-nowrap">
                             {ord.paymentProofUrl ? (
                               <button
-                                onClick={(e) => {
+                                onClick={async (e) => {
                                   e.stopPropagation();
-                                  setPreviewProofModalUrl(ord.paymentProofUrl!);
+                                  const signedUrl = await getSignedProofUrl(ord.paymentProofUrl!);
+                                  setPreviewProofModalUrl(signedUrl);
                                 }}
                                 className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
                               >
@@ -1695,12 +1701,15 @@ export const SellerDashboard: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-700 mb-1">Promo Discount Tag</label>
+                  <label className="block font-bold text-gray-700 mb-1">Discount Percentage</label>
                   <input
-                    type="text"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
                     value={prodDiscount}
                     onChange={(e) => setProdDiscount(e.target.value)}
-                    placeholder="e.g. -15% or Hot"
+                    placeholder="e.g. 15"
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
                   />
                 </div>
@@ -1935,20 +1944,26 @@ export const SellerDashboard: React.FC = () => {
               {selectedOrderDetails.paymentProofUrl ? (
                 <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-amber-100">
                   <div className="flex items-center space-x-2">
-                    <img 
-                      src={selectedOrderDetails.paymentProofUrl} 
-                      alt="Proof Screenshot" 
-                      className="w-10 h-10 rounded-lg object-cover border border-gray-200 cursor-pointer"
-                      onClick={() => setPreviewProofModalUrl(selectedOrderDetails.paymentProofUrl!)}
-                    />
+                    <div
+                      onClick={async () => {
+                        const signedUrl = await getSignedProofUrl(selectedOrderDetails.paymentProofUrl!);
+                        setPreviewProofModalUrl(signedUrl);
+                      }}
+                      className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center cursor-pointer text-amber-700"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </div>
                     <div>
                       <div className="text-xs font-bold text-gray-900">Customer Proof Screenshot</div>
-                      <div className="text-[10px] text-gray-400">Tap to expand and inspect transaction</div>
+                      <div className="text-[10px] text-gray-400">Tap to inspect signed receipt image</div>
                     </div>
                   </div>
 
                   <button
-                    onClick={() => setPreviewProofModalUrl(selectedOrderDetails.paymentProofUrl!)}
+                    onClick={async () => {
+                      const signedUrl = await getSignedProofUrl(selectedOrderDetails.paymentProofUrl!);
+                      setPreviewProofModalUrl(signedUrl);
+                    }}
                     className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-bold rounded-lg cursor-pointer"
                   >
                     View Proof
@@ -1958,20 +1973,35 @@ export const SellerDashboard: React.FC = () => {
                 <p className="text-xs text-gray-500 italic">No payment proof uploaded yet by client.</p>
               )}
 
-              {/* Action button to mark paid if pending */}
+              {/* Action buttons to verify or reject payment */}
               {selectedOrderDetails.paymentStatus !== 'Paid' && (
-                <button
-                  onClick={() => {
-                    markOrderPaid(selectedOrderDetails.id);
-                    setSelectedOrderDetails({ ...selectedOrderDetails, paymentStatus: 'Paid' });
-                  }}
-                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center space-x-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Verify & Mark Order as Paid</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      markOrderPaid(selectedOrderDetails.id);
+                      setSelectedOrderDetails({ ...selectedOrderDetails, paymentStatus: 'Paid' });
+                    }}
+                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center space-x-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Verify &amp; Mark Paid</span>
+                  </button>
+                  {selectedOrderDetails.paymentStatus === 'Pending verification' && (
+                    <button
+                      onClick={() => {
+                        rejectPaymentProof(selectedOrderDetails.id);
+                        setSelectedOrderDetails({ ...selectedOrderDetails, paymentStatus: 'Not paid' });
+                      }}
+                      className="py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  )}
+                </div>
               )}
             </div>
+
+            <OrderStatusTimeline orderId={selectedOrderDetails.id} />
 
             {/* Order Action Buttons: Advance, Complete, Cancel */}
             <div className="space-y-2 pt-2 border-t border-gray-100">

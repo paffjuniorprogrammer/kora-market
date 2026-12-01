@@ -223,6 +223,64 @@ export interface DeliveryRuleConfig {
 
 export type UserRole = 'client' | 'seller' | 'admin';
 
+export type ShopDocumentType = 'rdb' | 'tin' | 'store_photo' | 'momo_proof' | 'license';
+
+export interface ShopApplicationDocument {
+  type: ShopDocumentType;
+  file: File;
+}
+
+export interface ShopApplicationInput {
+  name: string;
+  slug: string;
+  category: string;
+  phone: string;
+  email: string;
+  tagline: string;
+  province: string;
+  district: string;
+  sector: string;
+  cell: string;
+  street: string;
+  landmark: string;
+  momoMerchantCode: string;
+  momoAccountName: string;
+  documents: ShopApplicationDocument[];
+}
+
+export type RiderApplicationStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export type RiderApplicationDocumentType =
+  | 'national_id'
+  | 'driving_license'
+  | 'police_clearance'
+  | 'insurance'
+  | 'bike_registration';
+
+export interface RiderApplicationDocument {
+  type: RiderApplicationDocumentType;
+  file: File;
+}
+
+export interface RiderApplication {
+  id: string;
+  userId: string;
+  name: string;
+  phone: string;
+  motorcyclePlate: string;
+  nationalIdNumber: string;
+  status: RiderApplicationStatus;
+  rejectionReason?: string;
+  createdAt: string;
+  documents: { type: RiderApplicationDocumentType; storagePath: string }[];
+}
+
+export interface RiderApplicationInput {
+  motorcyclePlate: string;
+  nationalIdNumber: string;
+  documents: RiderApplicationDocument[];
+}
+
 export interface User {
   id: string;
   name: string;
@@ -236,5 +294,10 @@ export interface User {
   momoName?: string;
   gpsAddress?: string;
   gpsCoords?: { lat: number; lng: number };
+  termsAcceptedAt?: string;
+  shopApplicationStatus?: Shop['status'];
+  shopApplicationId?: string;
+  riderApplicationStatus?: RiderApplicationStatus;
+  riderApplicationId?: string;
 }
 

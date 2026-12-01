@@ -1,318 +1,319 @@
 import React, { useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { DEMO_USERS } from '../data/mockData';
-import type { UserRole, User } from '../types';
-import { 
-  X, 
-  ShoppingBag, 
-  Store, 
-  ShieldCheck, 
-  ArrowRight, 
-  Lock, 
-  Mail, 
-  CheckCircle2,
-  Sparkles
-} from 'lucide-react';
+import { Lock, Mail, Phone, User, X } from 'lucide-react';
+
+type AuthMode = 'login' | 'register';
+
+const inputClassName =
+  'w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#00A896] focus:bg-white';
 
 export const AuthModal: React.FC = () => {
-  const { 
-    isAuthModalOpen, 
-    closeLoginModal, 
-    loginUser, 
-    authTargetRole, 
-    currentUser 
+  const {
+    isAuthModalOpen,
+    closeLoginModal,
+    signInWithEmail,
+    registerClient,
+    signInWithGoogle,
+    openShopApplicationModal,
+    showToast
   } = useMarketplace();
 
-  const [activeTab, setActiveTab] = useState<'demo' | 'credentials'>('demo');
-  const [selectedRole, setSelectedRole] = useState<UserRole>(authTargetRole || 'client');
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-
-  // Update selected role if modal was opened for a specific role
-  React.useEffect(() => {
-    if (authTargetRole) {
-      setSelectedRole(authTargetRole);
-    }
-  }, [authTargetRole]);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isAuthModalOpen) return null;
 
-  const handleSelectDemoUser = (role: UserRole) => {
-    const user = DEMO_USERS[role];
-    if (user) {
-      loginUser(user);
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+
+    try {
+      if (mode === 'register') {
+        if (password.length < 8) {
+          throw new Error('Use a password with at least 8 characters.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('The passwords do not match.');
+        }
+        if (!acceptedTerms) {
+          throw new Error('Accept the Terms of Service and Privacy Policy to continue.');
+        }
+        const signedIn = await registerClient(name, email, phone, password);
+        if (!signedIn) setMode('login');
+        return;
+      }
+
+      await signInWithEmail(email, password);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Authentication failed.', 'error');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const handleManualLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    const demoUser = DEMO_USERS[selectedRole];
-    const newUser: User = {
-      id: demoUser?.id || `user-${Date.now()}`,
-      name: email.split('@')[0] ? email.split('@')[0].replace('.', ' ') : demoUser?.name || 'User',
-      email: email || demoUser?.email || 'user@kora.rw',
-      phone: demoUser?.phone || '+250 788 123 456',
-      role: selectedRole,
-      shopId: selectedRole === 'seller' ? 'shop-fresh-market' : undefined,
-      shopName: selectedRole === 'seller' ? 'Fresh Market' : undefined,
-      avatar: demoUser?.avatar
-    };
-    loginUser(newUser);
+  const handleGoogleSignIn = async () => {
+    setIsSubmitting(true);
+    try {
+      await signInWithGoogle();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Google sign-in failed.', 'error');
+      setIsSubmitting(false);
+    }
+  };
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setPassword('');
+    setConfirmPassword('');
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
-      <div 
-        className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden flex flex-col max-h-[92vh]"
-        onClick={(e) => e.stopPropagation()}
+    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm">
+      <section
+        aria-labelledby="auth-title"
+        className="relative my-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
       >
-        {/* Header */}
-        <div className="bg-gradient-to-r from-[#00A896] to-[#028090] text-white p-5 sm:p-6 relative">
-          <button
-            onClick={closeLoginModal}
-            className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <button
+          type="button"
+          onClick={closeLoginModal}
+          aria-label="Close sign in"
+          className="absolute right-4 top-4 rounded-full p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-800"
+        >
+          <X className="h-5 w-5" />
+        </button>
 
-          <div className="flex items-center space-x-2 text-white/80 text-xs font-semibold uppercase tracking-wider mb-1">
-            <Sparkles className="w-4 h-4 text-amber-300" />
-            <span>Kora Market Access</span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-            Select Your Portal
-          </h2>
-          <p className="text-xs sm:text-sm text-white/90 mt-1">
-            Log in to access your customized interface (Customer, Shop, or Super Admin).
+        <div className="mb-6 pr-8">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#00A896]">Kora Market</p>
+          <h1 id="auth-title" className="mt-1 text-2xl font-black text-gray-900">
+            {mode === 'login' ? 'Welcome back' : 'Create your account'}
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            {mode === 'login'
+              ? 'Sign in with your customer, shop, or administrator account.'
+              : 'Register as a customer. Shop applications are submitted separately for review.'}
           </p>
-
-          {/* Quick tab switcher */}
-          <div className="flex items-center bg-black/20 p-1 rounded-2xl mt-4 max-w-xs">
-            <button
-              onClick={() => setActiveTab('demo')}
-              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'demo'
-                  ? 'bg-white text-[#00A896] shadow-xs'
-                  : 'text-white/80 hover:text-white'
-              }`}
-            >
-              1-Click Demo Logins
-            </button>
-            <button
-              onClick={() => setActiveTab('credentials')}
-              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'credentials'
-                  ? 'bg-white text-[#00A896] shadow-xs'
-                  : 'text-white/80 hover:text-white'
-              }`}
-            >
-              Enter Password
-            </button>
-          </div>
         </div>
 
-        {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
-          {activeTab === 'demo' ? (
-            <div className="space-y-3">
-              <div className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                Select your role to sign in:
-              </div>
-
-              {/* Client / Shopper Account */}
-              <div 
-                onClick={() => handleSelectDemoUser('client')}
-                className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between group ${
-                  currentUser?.role === 'client'
-                    ? 'border-[#00A896] bg-[#E6F7F5]/50'
-                    : 'border-gray-100 hover:border-[#00A896]/50 bg-gray-50/60 hover:bg-white'
-                }`}
-              >
-                <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <ShoppingBag className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h4 className="text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors">
-                        Client / Customer
-                      </h4>
-                      <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                        Shopper
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Aline Mugisha · Browse products, add to cart, track motorcycle rider
-                    </p>
-                  </div>
-                </div>
-                <div className="w-8 h-8 rounded-full bg-white border border-gray-200 group-hover:border-[#00A896] text-gray-400 group-hover:text-[#00A896] flex items-center justify-center shrink-0 transition-colors">
-                  <ArrowRight className="w-4 h-4" />
-                </div>
-              </div>
-
-              {/* Shop Owner / Seller Account */}
-              <div 
-                onClick={() => handleSelectDemoUser('seller')}
-                className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between group ${
-                  currentUser?.role === 'seller'
-                    ? 'border-[#00A896] bg-[#E6F7F5]/50'
-                    : 'border-gray-100 hover:border-[#00A896]/50 bg-gray-50/60 hover:bg-white'
-                }`}
-              >
-                <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                    <Store className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h4 className="text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors">
-                        Shop Dashboard
-                      </h4>
-                      <span className="bg-blue-100 text-blue-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                        Fresh Market
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Jean-Luc Habimana · Manage store stock, incoming orders & wholesale
-                    </p>
-                  </div>
-                </div>
-                <div className="w-8 h-8 rounded-full bg-white border border-gray-200 group-hover:border-[#00A896] text-gray-400 group-hover:text-[#00A896] flex items-center justify-center shrink-0 transition-colors">
-                  <ArrowRight className="w-4 h-4" />
-                </div>
-              </div>
-
-              {/* Super Admin Account */}
-              <div 
-                onClick={() => handleSelectDemoUser('admin')}
-                className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between group ${
-                  currentUser?.role === 'admin'
-                    ? 'border-[#00A896] bg-[#E6F7F5]/50'
-                    : 'border-gray-100 hover:border-[#00A896]/50 bg-gray-50/60 hover:bg-white'
-                }`}
-              >
-                <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h4 className="text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors">
-                        Super Admin Dashboard
-                      </h4>
-                      <span className="bg-purple-100 text-purple-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                        Platform Control
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Eric Manzi · Delivery rules, shop verification, commissions, riders
-                    </p>
-                  </div>
-                </div>
-                <div className="w-8 h-8 rounded-full bg-white border border-gray-200 group-hover:border-[#00A896] text-gray-400 group-hover:text-[#00A896] flex items-center justify-center shrink-0 transition-colors">
-                  <ArrowRight className="w-4 h-4" />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleManualLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Select Target Portal Role
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRole('client')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                      selectedRole === 'client'
-                        ? 'border-[#00A896] bg-[#E6F7F5] text-[#00A896]'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    Customer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRole('seller')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                      selectedRole === 'seller'
-                        ? 'border-[#00A896] bg-[#E6F7F5] text-[#00A896]'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    Shop Owner
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRole('admin')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                      selectedRole === 'admin'
-                        ? 'border-[#00A896] bg-[#E6F7F5] text-[#00A896]'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    Super Admin
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={
-                      selectedRole === 'client' ? 'aline@kora.rw' :
-                      selectedRole === 'seller' ? 'seller@freshmarket.rw' : 'admin@kora.rw'
-                    }
-                    className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#00A896] focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#00A896] focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3 rounded-full text-xs sm:text-sm shadow-md transition-all cursor-pointer active:scale-95"
-              >
-                Sign In to Portal
-              </button>
-            </form>
-          )}
-
-          {/* Active user status footer */}
-          {currentUser && (
-            <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
-              <div className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-[#00A896]" />
-                <span>Currently active: <strong>{currentUser.name}</strong> ({currentUser.role})</span>
-              </div>
-            </div>
-          )}
+        <div className="mb-5 grid grid-cols-2 rounded-xl bg-gray-100 p-1 text-sm font-bold">
+          <button
+            type="button"
+            onClick={() => switchMode('login')}
+            className={`rounded-lg py-2 ${mode === 'login' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('register')}
+            className={`rounded-lg py-2 ${mode === 'register' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}
+          >
+            Register
+          </button>
         </div>
-      </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {mode === 'register' && (
+            <>
+              <label className="relative block">
+                <User className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  autoComplete="name"
+                  className={`${inputClassName} pl-10`}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Full name"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                />
+              </label>
+              <label className="relative block">
+                <Phone className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  autoComplete="tel"
+                  className={`${inputClassName} pl-10`}
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  placeholder="Phone number (e.g. +250 78...)"
+                  type="tel"
+                  required
+                  minLength={7}
+                />
+              </label>
+            </>
+          )}
+
+          <label className="relative block">
+            <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              autoComplete="email"
+              className={`${inputClassName} pl-10`}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="Email address"
+              type="email"
+              required
+            />
+          </label>
+
+          <label className="relative block">
+            <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              className={`${inputClassName} pl-10`}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Password"
+              type="password"
+              required
+              minLength={mode === 'register' ? 8 : undefined}
+            />
+          </label>
+
+          {mode === 'register' && (
+            <>
+              <label className="relative block">
+                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  autoComplete="new-password"
+                  className={`${inputClassName} pl-10`}
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  placeholder="Re-enter password"
+                  type="password"
+                  required
+                  minLength={8}
+                />
+              </label>
+              <label className="flex items-start gap-2 text-xs leading-5 text-gray-600">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(event) => setAcceptedTerms(event.target.checked)}
+                  className="mt-1 accent-[#00A896]"
+                  required
+                />
+                <span>
+                  I agree to the Terms of Service and Privacy Policy.
+                </span>
+              </label>
+            </>
+          )}
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full rounded-xl bg-[#00A896] py-3 font-bold text-white transition hover:bg-[#008B7A] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isSubmitting
+              ? 'Please wait...'
+              : mode === 'login'
+                ? 'Sign in'
+                : 'Create customer account'}
+          </button>
+        </form>
+
+        <div className="my-5 flex items-center gap-3 text-xs text-gray-400">
+          <span className="h-px flex-1 bg-gray-200" />
+          <span>or</span>
+          <span className="h-px flex-1 bg-gray-200" />
+        </div>
+
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={() => void handleGoogleSignIn()}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white py-3 text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+        >
+          <span aria-hidden="true" className="text-base font-black text-[#4285F4]">G</span>
+          Continue with Google
+        </button>
+
+        <div className="mt-6 border-t border-gray-100 pt-4 text-center">
+          <p className="text-xs text-gray-500">Want to sell on Kora?</p>
+          <button
+            type="button"
+            onClick={() => {
+              closeLoginModal();
+              openShopApplicationModal();
+            }}
+            className="mt-1 text-sm font-bold text-[#00A896] hover:underline"
+          >
+            Apply to open a shop
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+export const CompleteProfileModal: React.FC = () => {
+  const { currentUser, profileCompletionRequired, completeRequiredProfile, showToast } = useMarketplace();
+  const [phone, setPhone] = useState(currentUser?.phone || '');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  if (!profileCompletionRequired || !currentUser) return null;
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+    try {
+      await completeRequiredProfile(phone, acceptedTerms);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to save your profile.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4">
+      <section className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#00A896]">One more step</p>
+        <h2 className="mt-1 text-2xl font-black text-gray-900">Complete your profile</h2>
+        <p className="mt-2 text-sm text-gray-500">
+          Add a phone number for delivery coordination and accept our terms to continue.
+        </p>
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <label className="block text-sm font-semibold text-gray-700">
+            Phone number
+            <input
+              className={`${inputClassName} mt-1`}
+              type="tel"
+              autoComplete="tel"
+              minLength={7}
+              required
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="+250 78..."
+            />
+          </label>
+          <label className="flex items-start gap-2 text-xs leading-5 text-gray-600">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(event) => setAcceptedTerms(event.target.checked)}
+              className="mt-1 accent-[#00A896]"
+              required
+            />
+            <span>I agree to the Terms of Service and Privacy Policy.</span>
+          </label>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full rounded-xl bg-[#00A896] py-3 font-bold text-white hover:bg-[#008B7A] disabled:opacity-60"
+          >
+            {isSubmitting ? 'Saving...' : 'Continue'}
+          </button>
+        </form>
+      </section>
     </div>
   );
 };

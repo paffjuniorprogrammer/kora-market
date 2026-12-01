@@ -44,7 +44,9 @@ import {
   ExternalLink,
   Camera
 } from 'lucide-react';
-import type { Order, Rider, StaffMember, Shop } from '../types';
+import type { Order, Rider, RiderApplication, StaffMember, Shop } from '../types';
+import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
+import { getSignedProofUrl } from '../lib/supabase';
 
 export const AdminControlPage: React.FC = () => {
   const { 
@@ -52,6 +54,8 @@ export const AdminControlPage: React.FC = () => {
     deliveryRules, 
     updateDeliveryRules,
     orders,
+    markOrderPaid,
+    rejectPaymentProof,
     riders,
     riderWithdrawals,
     staffMembers,
@@ -66,6 +70,10 @@ export const AdminControlPage: React.FC = () => {
     removeRiderFromOrder,
     approveRiderApplication,
     rejectRiderApplication,
+    riderApplications,
+    reviewRiderApplication,
+    openRiderApplicationDocument,
+    getShopApplicationDocuments,
     approveRiderWithdrawal,
     rejectRiderWithdrawal,
     addStaffMember,
@@ -75,7 +83,7 @@ export const AdminControlPage: React.FC = () => {
     deleteMarketplaceAd,
     updateShopCommission,
     updateStaffPermissions,
-    switchPortal,
+    setCurrentPage,
     navigateToShop,
     showToast,
     currentUser,
@@ -119,6 +127,7 @@ export const AdminControlPage: React.FC = () => {
   // Riders Sub-Tab & Modals
   const [riderSubTab, setRiderSubTab] = useState<'active' | 'withdrawals' | 'applications'>('active');
   const [selectedRiderForDocs, setSelectedRiderForDocs] = useState<Rider | null>(null);
+  const [selectedRiderApplication, setSelectedRiderApplication] = useState<RiderApplication | null>(null);
   const [selectedWithdrawalToApprove, setSelectedWithdrawalToApprove] = useState<string | null>(null);
   const [withdrawalTxRef, setWithdrawalTxRef] = useState<string>('');
   const [withdrawalProofUrl, setWithdrawalProofUrl] = useState<string>('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80');
@@ -149,6 +158,8 @@ export const AdminControlPage: React.FC = () => {
   const [shopSearchQuery, setShopSearchQuery] = useState<string>('');
   const [selectedShopForLocation, setSelectedShopForLocation] = useState<Shop | null>(null);
   const [selectedShopForDocs, setSelectedShopForDocs] = useState<Shop | null>(null);
+  const [shopApplicationDocuments, setShopApplicationDocuments] = useState<NonNullable<Shop['documents']>>([]);
+  const [shopApplicationDocumentsError, setShopApplicationDocumentsError] = useState<string | null>(null);
   const [selectedShopForSettle, setSelectedShopForSettle] = useState<{ shop: Shop; type: 'delivery_fees' | 'commission'; amount: number } | null>(null);
   const [selectedShopForCommission, setSelectedShopForCommission] = useState<Shop | null>(null);
   const [customCommissionRateInput, setCustomCommissionRateInput] = useState<string>('');
@@ -156,6 +167,31 @@ export const AdminControlPage: React.FC = () => {
   const [shopToDelete, setShopToDelete] = useState<Shop | null>(null);
   const [rejectingShop, setRejectingShop] = useState<Shop | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
+  const selectedShopDocumentId = selectedShopForDocs?.id;
+
+  useEffect(() => {
+    if (!selectedShopDocumentId) {
+      setShopApplicationDocuments([]);
+      setShopApplicationDocumentsError(null);
+      return;
+    }
+
+    let active = true;
+    setShopApplicationDocumentsError(null);
+    void getShopApplicationDocuments(selectedShopDocumentId)
+      .then((documents) => {
+        if (active) setShopApplicationDocuments(documents);
+      })
+      .catch((error: unknown) => {
+        if (active) setShopApplicationDocumentsError(
+          error instanceof Error ? error.message : 'Unable to load shop documents.'
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedShopDocumentId, getShopApplicationDocuments]);
 
   // Delivery & Commission Rules Form State
   const [commissionRate, setCommissionRate] = useState<string>(deliveryRules.salesCommissionPercent.toString());
@@ -173,7 +209,7 @@ export const AdminControlPage: React.FC = () => {
   const completedOrders = orders.filter((o) => o.status === 'Delivered');
   const pendingOrders = orders.filter((o) => o.status === 'Received' || o.status === 'Accepted');
   const liveRiders = riders.filter((r) => r.status === 'Active' || r.status === 'On Delivery');
-  const pendingRiderApplications = riders.filter((r) => r.applicationStatus === 'Pending');
+  const pendingRiderApplications = riderApplications.filter((application) => application.status === 'Pending');
   const pendingWithdrawals = riderWithdrawals.filter((w) => w.status === 'Pending');
   const totalPlatformGMV = orders.reduce((sum, o) => sum + (o.paymentStatus === 'Paid' ? o.totalPrice : 0), 0);
   const totalCommissionEarned = Math.round(totalPlatformGMV * (deliveryRules.salesCommissionPercent / 100));
@@ -299,23 +335,14 @@ export const AdminControlPage: React.FC = () => {
           {/* Right: Quick Portals, Notifications & Admin Profile */}
           <div className="flex items-center space-x-2 self-end md:self-center">
             
-            {/* Quick Portal Switchers */}
+            {/* Return to the marketplace without changing account permissions */}
             <button
-              onClick={() => switchPortal('client')}
+              onClick={() => setCurrentPage('home')}
               className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
               title="Switch to Customer Marketplace"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#00A896]" />
               <span>Marketplace</span>
-            </button>
-
-            <button
-              onClick={() => switchPortal('seller')}
-              className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
-              title="Switch to Shop Merchant Dashboard"
-            >
-              <Store className="w-3.5 h-3.5 text-blue-600" />
-              <span>Shop Portal</span>
             </button>
 
             {/* Notifications Bell */}
@@ -1136,7 +1163,7 @@ export const AdminControlPage: React.FC = () => {
                           <div key={applicant.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                             <div className="flex items-center space-x-3">
                               <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 font-extrabold flex items-center justify-center shrink-0">
-                                {applicant.letter}
+                                {applicant.name.charAt(0).toUpperCase()}
                               </div>
                               <div>
                                 <div className="font-extrabold text-gray-900 text-sm">{applicant.name}</div>
@@ -1144,14 +1171,14 @@ export const AdminControlPage: React.FC = () => {
                                   Phone: <strong>{applicant.phone}</strong> · Motorcycle Plate: <strong>{applicant.motorcyclePlate}</strong>
                                 </div>
                                 <div className="text-[10px] text-gray-400 mt-0.5">
-                                  {applicant.joinedDate} · Submitted {applicant.documents?.length || 0} credential documents
+                                  National ID: {applicant.nationalIdNumber} · Submitted {applicant.documents.length} credential documents
                                 </div>
                               </div>
                             </div>
 
                             <div className="flex items-center space-x-2 self-start sm:self-center">
                               <button
-                                onClick={() => setSelectedRiderForDocs(applicant)}
+                                onClick={() => setSelectedRiderApplication(applicant)}
                                 className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center space-x-1"
                               >
                                 <FileText className="w-3.5 h-3.5" />
@@ -1159,14 +1186,24 @@ export const AdminControlPage: React.FC = () => {
                               </button>
 
                               <button
-                                onClick={() => approveRiderApplication(applicant.id)}
+                                onClick={() => {
+                                  void reviewRiderApplication(applicant.id, true).catch((error: unknown) => {
+                                    showToast(error instanceof Error ? error.message : 'Unable to approve rider.', 'error');
+                                  });
+                                }}
                                 className="px-3.5 py-1.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all cursor-pointer shadow-xs"
                               >
                                 Accept & Onboard
                               </button>
 
                               <button
-                                onClick={() => rejectRiderApplication(applicant.id)}
+                                onClick={() => {
+                                  const reason = window.prompt('Reason for rejecting this rider application:');
+                                  if (reason === null) return;
+                                  void reviewRiderApplication(applicant.id, false, reason).catch((error: unknown) => {
+                                    showToast(error instanceof Error ? error.message : 'Unable to reject rider.', 'error');
+                                  });
+                                }}
                                 className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl text-xs transition-all cursor-pointer"
                               >
                                 Reject
@@ -1638,7 +1675,11 @@ export const AdminControlPage: React.FC = () => {
                                       </button>
 
                                       <button
-                                        onClick={() => approveShopApplication(pendingShop.id)}
+                                        onClick={() => {
+                                          void approveShopApplication(pendingShop.id).catch((error: unknown) => {
+                                            showToast(error instanceof Error ? error.message : 'Unable to approve shop.', 'error');
+                                          });
+                                        }}
                                         className="px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold rounded-xl text-xs transition-all cursor-pointer"
                                         title="Directly Accept Store"
                                       >
@@ -2436,26 +2477,136 @@ export const AdminControlPage: React.FC = () => {
             </div>
 
             {/* PAYMENT PROOF INSPECTION */}
-            <div className="p-3 bg-gray-50 rounded-2xl flex items-center justify-between">
-              <div>
-                <span className="text-gray-400 text-[10px] font-extrabold uppercase block">Payment Status</span>
-                <span className="font-bold text-gray-900 text-xs">
-                  {selectedOrderDetails.paymentStatus} via MTN MoMo
-                </span>
+            <div className="p-3 bg-gray-50 rounded-2xl space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-gray-400 text-[10px] font-extrabold uppercase block">Payment Status</span>
+                  <span className="font-bold text-gray-900 text-xs">
+                    {selectedOrderDetails.paymentStatus} via MTN MoMo
+                  </span>
+                </div>
+                {selectedOrderDetails.paymentProofUrl ? (
+                  <button
+                    onClick={async () => {
+                      const signedUrl = await getSignedProofUrl(selectedOrderDetails.paymentProofUrl!);
+                      setProofPreviewUrl(signedUrl);
+                    }}
+                    className="px-3 py-1.5 bg-[#056B4E] text-white font-bold rounded-xl text-xs flex items-center space-x-1 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Inspect Proof</span>
+                  </button>
+                ) : (
+                  <span className="text-gray-400 text-[11px]">No proof uploaded yet</span>
+                )}
               </div>
-              {selectedOrderDetails.paymentProofUrl ? (
-                <button
-                  onClick={() => setProofPreviewUrl(selectedOrderDetails.paymentProofUrl!)}
-                  className="px-3 py-1.5 bg-[#056B4E] text-white font-bold rounded-xl text-xs flex items-center space-x-1 cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Inspect Proof</span>
-                </button>
-              ) : (
-                <span className="text-gray-400 text-[11px]">No proof uploaded yet</span>
+
+              {selectedOrderDetails.paymentStatus !== 'Paid' && (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    onClick={() => {
+                      markOrderPaid(selectedOrderDetails.id);
+                      setSelectedOrderDetails({ ...selectedOrderDetails, paymentStatus: 'Paid' });
+                    }}
+                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center space-x-1"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Verify &amp; Mark Paid</span>
+                  </button>
+                  {selectedOrderDetails.paymentStatus === 'Pending verification' && (
+                    <button
+                      onClick={() => {
+                        rejectPaymentProof(selectedOrderDetails.id);
+                        setSelectedOrderDetails({ ...selectedOrderDetails, paymentStatus: 'Not paid' });
+                      }}
+                      className="py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  )}
+                </div>
               )}
             </div>
+
+            <OrderStatusTimeline orderId={selectedOrderDetails.id} />
           </div>
+        </div>
+      )}
+
+      {selectedRiderApplication && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setSelectedRiderApplication(null)}
+        >
+          <section
+            className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-gray-100 pb-4">
+              <div>
+                <h2 className="text-lg font-black text-gray-900">{selectedRiderApplication.name}</h2>
+                <p className="mt-1 text-xs text-gray-500">
+                  {selectedRiderApplication.phone} · {selectedRiderApplication.motorcyclePlate}
+                </p>
+                <p className="text-xs text-gray-500">National ID: {selectedRiderApplication.nationalIdNumber}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRiderApplication(null)}
+                className="rounded-full p-2 text-gray-400 hover:bg-gray-100"
+                aria-label="Close rider application"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-2">
+              {selectedRiderApplication.documents.map((document) => (
+                <button
+                  type="button"
+                  key={document.type}
+                  onClick={() => {
+                    void openRiderApplicationDocument(document.storagePath).catch((error: unknown) => {
+                      showToast(error instanceof Error ? error.message : 'Unable to open rider document.', 'error');
+                    });
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-gray-200 p-3 text-left text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  <span>{document.type.replaceAll('_', ' ')}</span>
+                  <span className="text-xs font-bold text-[#00A896]">Open secure document</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const reason = window.prompt('Reason for rejecting this rider application:');
+                  if (reason === null) return;
+                  void reviewRiderApplication(selectedRiderApplication.id, false, reason)
+                    .then(() => setSelectedRiderApplication(null))
+                    .catch((error: unknown) => {
+                      showToast(error instanceof Error ? error.message : 'Unable to reject rider.', 'error');
+                    });
+                }}
+                className="rounded-xl bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void reviewRiderApplication(selectedRiderApplication.id, true)
+                    .then(() => setSelectedRiderApplication(null))
+                    .catch((error: unknown) => {
+                      showToast(error instanceof Error ? error.message : 'Unable to approve rider.', 'error');
+                    });
+                }}
+                className="rounded-xl bg-[#056B4E] px-4 py-2 text-xs font-bold text-white hover:bg-[#03523B]"
+              >
+                Approve rider
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
@@ -3171,7 +3322,7 @@ export const AdminControlPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-gray-500 text-[11px]">
-                    Owner: <strong>{selectedShopForDocs.ownerName}</strong> · Phone: {selectedShopForDocs.phone} · Category: {selectedShopForDocs.category}
+                    Contact: <strong>{selectedShopForDocs.email || 'Not provided'}</strong> · Phone: {selectedShopForDocs.phone} · Category: {selectedShopForDocs.category}
                   </p>
                 </div>
               </div>
@@ -3188,9 +3339,7 @@ export const AdminControlPage: React.FC = () => {
               </div>
               <div className="p-3 bg-gray-50 rounded-2xl">
                 <span className="text-[10px] font-bold text-gray-400 uppercase">MoMo Merchant Code</span>
-                <div className="font-mono font-extrabold text-gray-900 mt-0.5">
-                  {selectedShopForDocs.momoCode || 'Pending'}
-                </div>
+                <div className="font-mono font-extrabold text-gray-900 mt-0.5">Private payout details</div>
               </div>
               <div className="p-3 bg-gray-50 rounded-2xl">
                 <span className="text-[10px] font-bold text-gray-400 uppercase">Initial Items Count</span>
@@ -3202,16 +3351,11 @@ export const AdminControlPage: React.FC = () => {
             <div className="space-y-2 pt-1">
               <h4 className="font-extrabold text-sm text-gray-900 flex items-center space-x-1.5">
                 <FileCheck className="w-4 h-4 text-[#056B4E]" />
-                <span>Submitted Registration Documents ({selectedShopForDocs.documents?.length || 4})</span>
+                <span>Submitted Registration Documents ({shopApplicationDocuments.length})</span>
               </h4>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(selectedShopForDocs.documents || [
-                  { id: 'd1', title: 'RDB Business Registration Certificate', type: 'rdb', verified: true, fileUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80', submittedAt: '2026-11-23' },
-                  { id: 'd2', title: 'Managing Director National ID / Passport', type: 'id_card', verified: true, fileUrl: 'https://images.unsplash.com/photo-1633409361618-c73427e4e206?auto=format&fit=crop&w=600&q=80', submittedAt: '2026-11-23' },
-                  { id: 'd3', title: 'Rwanda Revenue Authority TIN Proof', type: 'tin', verified: true, fileUrl: 'https://images.unsplash.com/photo-1554415707-9e4466a8775e?auto=format&fit=crop&w=600&q=80', submittedAt: '2026-11-23' },
-                  { id: 'd4', title: 'Physical Storefront & Shelves Photo', type: 'store_photo', verified: true, fileUrl: selectedShopForDocs.image, submittedAt: '2026-11-23' }
-                ]).map((doc) => (
+                {shopApplicationDocuments.map((doc) => (
                   <div key={doc.id} className="p-3 border border-gray-200 rounded-2xl flex items-center justify-between gap-2 hover:border-[#056B4E] transition-all bg-white">
                     <div className="flex items-center space-x-2.5 truncate">
                       <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#056B4E] flex items-center justify-center shrink-0">
@@ -3221,18 +3365,25 @@ export const AdminControlPage: React.FC = () => {
                         <div className="font-bold text-gray-900 truncate text-[11px]">{doc.title}</div>
                         <div className="text-[10px] text-emerald-600 font-semibold flex items-center space-x-1">
                           <Check className="w-3 h-3" />
-                          <span>Ready for Audit</span>
+                          <span>{doc.verified ? 'Verified' : 'Awaiting review'}</span>
                         </div>
                       </div>
                     </div>
                     <button
-                      onClick={() => setProofPreviewUrl(doc.fileUrl)}
+                      onClick={() => window.open(doc.fileUrl, '_blank', 'noopener,noreferrer')}
                       className="px-2.5 py-1 bg-gray-100 hover:bg-[#E6F7F5] hover:text-[#00A896] text-gray-700 font-bold rounded-lg text-[10px] transition-colors cursor-pointer shrink-0"
                     >
                       View
                     </button>
                   </div>
                 ))}
+                {shopApplicationDocuments.length === 0 && (
+                  <p className="text-xs text-gray-500 sm:col-span-2">
+                    {shopApplicationDocumentsError
+                      ? `Unable to load documents: ${shopApplicationDocumentsError}`
+                      : 'No application documents were returned. Confirm the application schema and document access policies are installed.'}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -3251,8 +3402,11 @@ export const AdminControlPage: React.FC = () => {
 
               <button
                 onClick={() => {
-                  approveShopApplication(selectedShopForDocs.id);
-                  setSelectedShopForDocs(null);
+                  void approveShopApplication(selectedShopForDocs.id)
+                    .then(() => setSelectedShopForDocs(null))
+                    .catch((error: unknown) => {
+                      showToast(error instanceof Error ? error.message : 'Unable to approve shop.', 'error');
+                    });
                 }}
                 className="px-5 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-md cursor-pointer flex items-center space-x-1.5"
               >
@@ -3305,9 +3459,14 @@ export const AdminControlPage: React.FC = () => {
               </button>
               <button
                 onClick={() => {
-                  rejectShopApplication(rejectingShop.id, rejectionReason || 'Requirements not met');
-                  setRejectingShop(null);
-                  setRejectionReason('');
+                  void rejectShopApplication(rejectingShop.id, rejectionReason || 'Requirements not met')
+                    .then(() => {
+                      setRejectingShop(null);
+                      setRejectionReason('');
+                    })
+                    .catch((error: unknown) => {
+                      showToast(error instanceof Error ? error.message : 'Unable to reject shop.', 'error');
+                    });
                 }}
                 className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
               >

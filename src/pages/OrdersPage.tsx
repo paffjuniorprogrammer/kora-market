@@ -9,9 +9,6 @@ import {
   User as UserIcon,
   MapPin,
   LogOut,
-  Store,
-  ShieldCheck,
-  ArrowRight,
   Bike,
   Star,
   X,
@@ -26,22 +23,23 @@ import {
   PhoneCall
 } from 'lucide-react';
 import type { OrderStatus, Order } from '../types';
+import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
 
 export const OrdersPage: React.FC = () => {
   const { 
     orders, 
-    shops,
+    shops, 
     setUploadPaymentProofModalOrder, 
-    setIsCartOpen,
-    showToast,
-    currentPage,
-    currentUser,
-    logoutUser,
+    setIsCartOpen, 
+    showToast, 
+    currentPage, 
+    currentUser, 
     openLoginModal,
-    cancelOrder,
-    completeOrderByCustomer,
-    rateRider,
-    updateUserProfile
+    logoutUser, 
+    cancelOrder, 
+    completeOrderByCustomer, 
+    rateRider, 
+    updateUserProfile 
   } = useMarketplace();
 
   // Navigation tab: orders | cart | favourites | profile
@@ -66,12 +64,12 @@ export const OrdersPage: React.FC = () => {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Profile & Settings form state
-  const [profName, setProfName] = useState(currentUser?.name || 'Aline Mugisha');
-  const [profPhone, setProfPhone] = useState(currentUser?.phone || '+250 788 444 888');
-  const [profEmail, setProfEmail] = useState(currentUser?.email || 'aline@kora.rw');
-  const [profMomoNumber, setProfMomoNumber] = useState(currentUser?.momoNumber || currentUser?.phone || '+250 788 444 888');
-  const [profMomoName, setProfMomoName] = useState(currentUser?.momoName || 'ALINE MUGISHA');
-  const [profAddress, setProfAddress] = useState(currentUser?.gpsAddress || 'KG 125 St, Kimironko, Kigali');
+  const [profName, setProfName] = useState(currentUser?.name || '');
+  const [profPhone, setProfPhone] = useState(currentUser?.phone || '');
+  const [profEmail, setProfEmail] = useState(currentUser?.email || '');
+  const [profMomoNumber, setProfMomoNumber] = useState(currentUser?.momoNumber || currentUser?.phone || '');
+  const [profMomoName, setProfMomoName] = useState(currentUser?.momoName || '');
+  const [profAddress, setProfAddress] = useState(currentUser?.gpsAddress || '');
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [gpsCoordinates, setGpsCoordinates] = useState<{ lat: number; lng: number } | null>(
     currentUser?.gpsCoords || null
@@ -85,7 +83,7 @@ export const OrdersPage: React.FC = () => {
     }
   }, [currentPage]);
 
-  // Sync profile when currentUser changes
+  // Sync profile when currentUser changes (and clear on sign out)
   useEffect(() => {
     if (currentUser) {
       setProfName(currentUser.name || '');
@@ -93,8 +91,16 @@ export const OrdersPage: React.FC = () => {
       setProfEmail(currentUser.email || '');
       setProfMomoNumber(currentUser.momoNumber || currentUser.phone || '');
       setProfMomoName(currentUser.momoName || '');
-      setProfAddress(currentUser.gpsAddress || 'KG 125 St, Kimironko, Kigali');
-      if (currentUser.gpsCoords) setGpsCoordinates(currentUser.gpsCoords);
+      setProfAddress(currentUser.gpsAddress || '');
+      setGpsCoordinates(currentUser.gpsCoords || null);
+    } else {
+      setProfName('');
+      setProfPhone('');
+      setProfEmail('');
+      setProfMomoNumber('');
+      setProfMomoName('');
+      setProfAddress('');
+      setGpsCoordinates(null);
     }
   }, [currentUser]);
 
@@ -432,6 +438,8 @@ export const OrdersPage: React.FC = () => {
                                 style={{ width: `${Math.min(100, ((currentStepIdx + 1) / orderSteps.length) * 100)}%` }}
                               />
                             </div>
+
+                            <OrderStatusTimeline orderId={order.id} />
                           </div>
 
                           {/* 2-Column Grid: MoMo Payment Code & Rider Details */}
@@ -743,21 +751,45 @@ export const OrdersPage: React.FC = () => {
           {/* ========================================================
               TAB 2: PROFILE & GPS LOCATION & MOMO PAYMENT SETTINGS
              ======================================================== */}
-          {activeTab === 'profile' && (
+          {activeTab === 'profile' && !currentUser && (
+            <div className="bg-white rounded-2xl sm:rounded-3xl p-8 border border-gray-100 shadow-xs text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#E6F7F5] text-[#00A896] flex items-center justify-center mx-auto">
+                <UserIcon className="w-7 h-7" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Sign in to view your profile</h2>
+                <p className="text-xs text-gray-500 mt-1">Manage your delivery address, MoMo details, and account settings.</p>
+              </div>
+              <button
+                onClick={() => openLoginModal()}
+                className="px-6 py-2.5 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+              >
+                Sign In
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'profile' && currentUser && (
             <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-gray-100 shadow-xs space-y-6">
               
               {/* Profile Card Header */}
               <div className="flex items-center space-x-4 pb-4 border-b border-gray-100">
-                <img
-                  src={currentUser?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}
-                  alt={currentUser?.name}
-                  className="w-16 h-16 rounded-full object-cover ring-4 ring-[#00A896]/20 shadow-xs shrink-0"
-                />
+                {currentUser.avatar ? (
+                  <img
+                    src={currentUser.avatar}
+                    alt={currentUser.name}
+                    className="w-16 h-16 rounded-full object-cover ring-4 ring-[#00A896]/20 shadow-xs shrink-0"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-[#00A896] text-white text-xl font-black flex items-center justify-center ring-4 ring-[#00A896]/20 shadow-xs shrink-0">
+                    {(currentUser.name || 'U').trim().charAt(0).toUpperCase()}
+                  </div>
+                )}
                 <div>
                   <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                    {currentUser?.name || 'Customer Account'}
+                    {currentUser.name}
                   </h2>
-                  <p className="text-xs sm:text-sm text-gray-500">{currentUser?.email || 'customer@kora.rw'}</p>
+                  <p className="text-xs sm:text-sm text-gray-500">{currentUser.email}</p>
                   <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#E6F7F5] text-[#00A896]">
                     Rwanda Verified Client
                   </span>
@@ -914,42 +946,8 @@ export const OrdersPage: React.FC = () => {
                 </div>
               </form>
 
-              {/* Switch Portal Section */}
-              <div className="space-y-3 pt-3 border-t border-gray-100">
-                <h3 className="text-sm font-bold text-gray-800">Switch Account Portal</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div 
-                    onClick={() => openLoginModal('seller')}
-                    className="p-3.5 rounded-xl border border-blue-100 bg-blue-50/50 hover:bg-blue-50 transition-colors cursor-pointer flex items-center justify-between"
-                  >
-                    <div className="flex items-center space-x-2.5">
-                      <Store className="w-5 h-5 text-blue-600" />
-                      <div>
-                        <div className="text-xs font-bold text-blue-900">Shop Owner Portal</div>
-                        <div className="text-[11px] text-blue-600">Manage Fresh Market products & orders</div>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-blue-500" />
-                  </div>
-
-                  <div 
-                    onClick={() => openLoginModal('admin')}
-                    className="p-3.5 rounded-xl border border-purple-100 bg-purple-50/50 hover:bg-purple-50 transition-colors cursor-pointer flex items-center justify-between"
-                  >
-                    <div className="flex items-center space-x-2.5">
-                      <ShieldCheck className="w-5 h-5 text-purple-600" />
-                      <div>
-                        <div className="text-xs font-bold text-purple-900">Super Admin Portal</div>
-                        <div className="text-[11px] text-purple-600">Platform pricing, riders, commissions</div>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-purple-500" />
-                  </div>
-                </div>
-              </div>
-
               {/* Sign out */}
-              <div className="pt-2">
+              <div className="pt-2 border-t border-gray-100">
                 <button
                   onClick={logoutUser}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors flex items-center space-x-2 cursor-pointer"
