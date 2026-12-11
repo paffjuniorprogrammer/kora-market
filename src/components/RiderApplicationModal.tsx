@@ -130,6 +130,11 @@ export const RiderApplicationModal: React.FC = () => {
                   ? 'You are approved. Sign in using the Kora Rider mobile app.'
                   : 'Your application was not approved. Contact Kora Market support for assistance.'}
             </p>
+            {currentUser.riderApplicationStatus === 'Rejected' && currentUser.riderApplicationRejectionReason && (
+              <p className="mt-3 rounded-xl bg-white/70 p-3 text-sm text-amber-950">
+                Admin feedback: {currentUser.riderApplicationRejectionReason}
+              </p>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-5">

@@ -26,6 +26,8 @@ export interface Shop {
   letter: string;
   image: string;
   bannerImage?: string;
+  imagePath?: string;
+  bannerImagePath?: string;
   gradient: string;
   location: string;
   district: string;
@@ -297,7 +299,9 @@ export interface User {
   termsAcceptedAt?: string;
   shopApplicationStatus?: Shop['status'];
   shopApplicationId?: string;
+  shopApplicationRejectionReason?: string;
   riderApplicationStatus?: RiderApplicationStatus;
   riderApplicationId?: string;
+  riderApplicationRejectionReason?: string;
 }
 

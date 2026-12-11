@@ -1,11 +1,14 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const globalSupabase = globalThis as typeof globalThis & {
+  __koraMarketplaceSupabase?: SupabaseClient;
+};
 
 export const supabase =
   supabaseUrl && supabasePublishableKey
-    ? Object.freeze(createClient(supabaseUrl, supabasePublishableKey, {
+    ? (globalSupabase.__koraMarketplaceSupabase ??= createClient(supabaseUrl, supabasePublishableKey, {
         auth: {
           persistSession: true,
           autoRefreshToken: true,

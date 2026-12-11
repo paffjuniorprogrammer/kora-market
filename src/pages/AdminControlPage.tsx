@@ -42,15 +42,18 @@ import {
   Lock,
   Unlock,
   ExternalLink,
-  Camera
+  Camera,
+  RefreshCw
 } from 'lucide-react';
 import type { Order, Rider, RiderApplication, StaffMember, Shop } from '../types';
 import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
 import { getSignedProofUrl } from '../lib/supabase';
+import { ShopImage } from '../components/ShopImage';
 
 export const AdminControlPage: React.FC = () => {
   const { 
     shops, 
+    refreshMarketplaceData,
     deliveryRules, 
     updateDeliveryRules,
     orders,
@@ -95,6 +98,7 @@ export const AdminControlPage: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [showNotificationsDropdown, setShowNotificationsDropdown] = useState(false);
   const [liveTime, setLiveTime] = useState<string>('');
+  const [isRefreshingApplications, setIsRefreshingApplications] = useState(false);
 
   useEffect(() => {
     const updateClock = () => {
@@ -130,7 +134,6 @@ export const AdminControlPage: React.FC = () => {
   const [selectedRiderApplication, setSelectedRiderApplication] = useState<RiderApplication | null>(null);
   const [selectedWithdrawalToApprove, setSelectedWithdrawalToApprove] = useState<string | null>(null);
   const [withdrawalTxRef, setWithdrawalTxRef] = useState<string>('');
-  const [withdrawalProofUrl, setWithdrawalProofUrl] = useState<string>('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80');
 
   // Staff Modal State
   const [showCreateStaffModal, setShowCreateStaffModal] = useState(false);
@@ -151,7 +154,6 @@ export const AdminControlPage: React.FC = () => {
   const [newAdTargetType, setNewAdTargetType] = useState<'shop' | 'category' | 'external'>('category');
   const [newAdTargetValue, setNewAdTargetValue] = useState('Groceries');
   const adImageFileInputRef = useRef<HTMLInputElement>(null);
-  const withdrawalProofFileInputRef = useRef<HTMLInputElement>(null);
 
   // Shops Management & Audit State
   const [shopSubTab, setShopSubTab] = useState<'live' | 'pending' | 'settlements'>('live');
@@ -226,21 +228,24 @@ export const AdminControlPage: React.FC = () => {
   });
 
   // Handle Save Commission Rules
-  const handleSaveRules = (e: React.FormEvent) => {
+  const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateDeliveryRules({
-      salesCommissionPercent: Number(commissionRate) || 5.0,
-      deliveryBaseFee: Number(baseFee) || 1500,
-      ratePerKm: Number(ratePerKm) || 350,
-      ratePerKg: Number(ratePerKg) || 150,
-      supportPhone,
-      supportWhatsapp,
-      supportEmail,
-      termsUrl,
-      privacyUrl,
-      refundPolicyUrl
-    });
-    showToast('Platform settings, contact numbers and delivery tariffs saved!', 'success');
+    try {
+      await updateDeliveryRules({
+        salesCommissionPercent: Number(commissionRate) || 5.0,
+        deliveryBaseFee: Number(baseFee) || 1500,
+        ratePerKm: Number(ratePerKm) || 350,
+        ratePerKg: Number(ratePerKg) || 150,
+        supportPhone,
+        supportWhatsapp,
+        supportEmail,
+        termsUrl,
+        privacyUrl,
+        refundPolicyUrl
+      });
+    } catch (error) {
+      showToast(`Unable to save delivery settings: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error');
+    }
   };
 
   // Handle Create Staff Member
@@ -1109,7 +1114,7 @@ export const AdminControlPage: React.FC = () => {
                                 <button
                                   onClick={() => {
                                     setSelectedWithdrawalToApprove(w.id);
-                                    setWithdrawalTxRef(`MTN-RW-${Math.floor(100000 + Math.random() * 900000)}`);
+                                    setWithdrawalTxRef('');
                                   }}
                                   className="px-3.5 py-1.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all cursor-pointer shadow-xs"
                                 >
@@ -1239,6 +1244,26 @@ export const AdminControlPage: React.FC = () => {
                     {shopSubTab === 'settlements' && `${settlementRecords.length} Records`}
                   </span>
                 </div>
+                {shopSubTab === 'pending' && (
+                  <button
+                    type="button"
+                    disabled={isRefreshingApplications}
+                    onClick={() => {
+                      setIsRefreshingApplications(true);
+                      void refreshMarketplaceData()
+                        .then(() => showToast('Shop and rider applications refreshed.', 'success'))
+                        .catch((error: unknown) => showToast(
+                          error instanceof Error ? `Unable to refresh applications: ${error.message}` : 'Unable to refresh applications.',
+                          'error'
+                        ))
+                        .finally(() => setIsRefreshingApplications(false));
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${isRefreshingApplications ? 'animate-spin' : ''}`} />
+                    Refresh requests
+                  </button>
+                )}
               </div>
 
               {/* Financial & Status KPI Cards */}
@@ -1352,10 +1377,10 @@ export const AdminControlPage: React.FC = () => {
                               {/* Shop ID & Name */}
                               <td className="py-3.5 px-4">
                                 <div className="flex items-center space-x-3">
-                                  <img
+                                  <ShopImage
                                     src={shop.image}
-                                    alt={shop.name}
-                                    className="w-10 h-10 rounded-xl object-cover ring-1 ring-gray-200 shrink-0"
+                                    name={shop.name}
+                                    className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-gray-200"
                                   />
                                   <div>
                                     <div className="flex items-center space-x-1.5">
@@ -1621,10 +1646,10 @@ export const AdminControlPage: React.FC = () => {
                                   {/* Store */}
                                   <td className="py-3.5 px-4">
                                     <div className="flex items-center space-x-3">
-                                      <img
+                                      <ShopImage
                                         src={pendingShop.image}
-                                        alt={pendingShop.name}
-                                        className="w-10 h-10 rounded-xl object-cover ring-1 ring-amber-200 shrink-0"
+                                        name={pendingShop.name}
+                                        className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-amber-200"
                                       />
                                       <div>
                                         <div className="font-extrabold text-gray-900 text-sm">{pendingShop.name}</div>
@@ -2731,59 +2756,16 @@ export const AdminControlPage: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block font-semibold text-gray-700">Payment Proof (Device Upload / Camera)</label>
-                  <span className="text-[10px] text-[#056B4E] font-bold">Device Upload Supported</span>
-                </div>
-
-                <input
-                  type="file"
-                  ref={withdrawalProofFileInputRef}
-                  accept="image/*"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        if (typeof reader.result === 'string') {
-                          setWithdrawalProofUrl(reader.result);
-                        }
-                      };
-                      reader.readAsDataURL(file);
-                    }
-                  }}
-                  className="hidden"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => withdrawalProofFileInputRef.current?.click()}
-                  className="w-full mb-2 py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#056B4E] border border-[#056B4E]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Choose Photo / Screenshot from Device</span>
-                </button>
-
-                <input
-                  type="text"
-                  value={withdrawalProofUrl}
-                  onChange={(e) => setWithdrawalProofUrl(e.target.value)}
-                  placeholder="Or paste screenshot link (https://...)"
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] text-xs"
-                />
-                {withdrawalProofUrl && (
-                  <div className="mt-2 max-h-28 rounded-xl overflow-hidden bg-gray-50 border border-gray-200 flex items-center justify-center">
-                    <img src={withdrawalProofUrl} alt="Payout proof preview" className="max-h-28 object-contain" />
-                  </div>
-                )}
-              </div>
+              <p className="rounded-xl bg-amber-50 p-3 text-amber-900">Send the MoMo transfer using the rider’s number first. Then enter the real transaction reference above to approve and record the withdrawal.</p>
             </div>
 
             <button
               onClick={() => {
-                approveRiderWithdrawal(selectedWithdrawalToApprove, withdrawalProofUrl, withdrawalTxRef);
-                setSelectedWithdrawalToApprove(null);
+                if (!withdrawalTxRef.trim()) {
+                  showToast('Enter the real MoMo transaction reference after sending the transfer.', 'error');
+                  return;
+                }
+                void approveRiderWithdrawal(selectedWithdrawalToApprove, undefined, withdrawalTxRef).then(() => setSelectedWithdrawalToApprove(null));
               }}
               className="w-full py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-xs cursor-pointer"
             >

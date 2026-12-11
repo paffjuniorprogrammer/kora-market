@@ -1,0 +1,15 @@
+export type RiderOrder = {
+  id: string;
+  order_number: string;
+  status: string;
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  delivery_fee_rwf: number;
+  shop_id: string;
+  shop_name?: string;
+  shop_phone?: string;
+  delivery_latitude: number | null;
+  delivery_longitude: number | null;
+  order_items: { product_name: string; quantity: number }[];
+};

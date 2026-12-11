@@ -27,7 +27,6 @@ import {
   DEFAULT_DELIVERY_CONFIG, 
   INITIAL_SHOP_NOTIFICATIONS,
   INITIAL_RIDERS,
-  INITIAL_WITHDRAWAL_REQUESTS,
   INITIAL_STAFF_MEMBERS,
   INITIAL_MARKETPLACE_ADS,
   INITIAL_SETTLEMENT_RECORDS
@@ -35,13 +34,55 @@ import {
 import { getSupabaseClient, supabase } from '../lib/supabase';
 import type { User as SupabaseAuthUser } from '@supabase/supabase-js';
 
-export type ActivePage = 'home' | 'shops' | 'shop-detail' | 'orders' | 'profile' | 'seller' | 'admin';
+export type ActivePage = 'home' | 'shops' | 'shop-detail' | 'orders' | 'profile' | 'help' | 'seller' | 'admin';
 
 interface Toast {
   id: string;
   message: string;
   type: 'success' | 'info' | 'error';
 }
+
+const blobFromDataUrl = (dataUrl: string): Blob => {
+  const separator = dataUrl.indexOf(',');
+  if (!dataUrl.startsWith('data:') || separator < 0) {
+    throw new Error('The selected image could not be read. Choose it again and retry.');
+  }
+
+  const metadata = dataUrl.slice(0, separator);
+  const mimeType = /^data:([^;,]+)/i.exec(metadata)?.[1] || 'application/octet-stream';
+  const payload = dataUrl.slice(separator + 1);
+  try {
+    if (/;base64/i.test(metadata)) {
+      const binary = atob(payload);
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      return new Blob([bytes.buffer], { type: mimeType });
+    }
+    return new Blob([decodeURIComponent(payload)], { type: mimeType });
+  } catch {
+    throw new Error('The selected image data is invalid. Choose the image again and retry.');
+  }
+};
+
+const optimizeUploadImage = async (blob: Blob, maxEdge = 1400): Promise<Blob> => {
+  if (typeof createImageBitmap !== 'function') return blob;
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && blob.size <= 700 * 1024 && blob.type === 'image/webp') return blob;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return blob;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => {
+      if (result) resolve(result);
+      else reject(new Error('The image could not be optimized. Choose a different image and retry.'));
+    }, 'image/webp', 0.82));
+  } finally {
+    bitmap.close();
+  }
+};
 
 interface MarketplaceContextType {
   // Navigation & View
@@ -76,6 +117,7 @@ interface MarketplaceContextType {
   closeRiderApplicationModal: () => void;
   submitRiderApplication: (input: RiderApplicationInput) => Promise<void>;
   riderApplications: RiderApplication[];
+  refreshMarketplaceData: () => Promise<void>;
   reviewRiderApplication: (applicationId: string, approve: boolean, reason?: string) => Promise<void>;
   openRiderApplicationDocument: (storagePath: string) => Promise<void>;
   supabaseConfigured: boolean;
@@ -124,13 +166,13 @@ interface MarketplaceContextType {
   updateProduct: (productId: string, updatedFields: Partial<Product>) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   updateShopStatus: (shopId: string, status: Shop['status']) => void;
-  updateShopSettings: (shopId: string, settings: Partial<Shop>) => void;
-  updateDeliveryRules: (newRules: DeliveryRuleConfig) => void;
+  updateShopSettings: (shopId: string, settings: Partial<Shop>) => Promise<void>;
+  updateDeliveryRules: (newRules: DeliveryRuleConfig) => Promise<void>;
   addNewProduct: (productData: Partial<Product>) => Promise<void>;
   recordWholesaleRepayment: (accountId: string, amount: number) => void;
-  checkoutCart: (customerName: string, phone: string, address: string, notes?: string) => Promise<Order | null> | Order | null;
-  completeOrderByCustomer: (orderId: string, rating?: number, review?: string) => void;
-  rateRider: (orderId: string, rating: number, review?: string) => void;
+  checkoutCart: (customerName: string, phone: string, address: string, notes?: string, gpsCoords?: { lat: number; lng: number }) => Promise<Order | null> | Order | null;
+  completeOrderByCustomer: (orderId: string, rating?: number, review?: string) => Promise<void>;
+  rateRider: (orderId: string, rating: number, review?: string) => Promise<void>;
   updateUserProfile: (updates: Partial<User>) => void;
   loadOrders: (viewer?: User | null) => Promise<void>;
 
@@ -144,8 +186,8 @@ interface MarketplaceContextType {
   removeRiderFromOrder: (orderId: string) => void;
   approveRiderApplication: (riderId: string) => void;
   rejectRiderApplication: (riderId: string) => void;
-  approveRiderWithdrawal: (withdrawalId: string, proofUrl?: string, transactionRef?: string) => void;
-  rejectRiderWithdrawal: (withdrawalId: string) => void;
+  approveRiderWithdrawal: (withdrawalId: string, proofUrl?: string, transactionRef?: string) => Promise<void>;
+  rejectRiderWithdrawal: (withdrawalId: string) => Promise<void>;
   addStaffMember: (staff: Omit<StaffMember, 'id' | 'createdAt'>) => void;
   toggleStaffStatus: (id: string) => void;
   addMarketplaceAd: (ad: Omit<MarketplaceAd, 'id' | 'clicks'>) => void;
@@ -194,7 +236,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [deliveryRules, setDeliveryRules] = useState<DeliveryRuleConfig>(DEFAULT_DELIVERY_CONFIG);
   const [notifications, setNotifications] = useState<ShopNotification[]>(INITIAL_SHOP_NOTIFICATIONS);
   const [riders, setRiders] = useState<Rider[]>(INITIAL_RIDERS);
-  const [riderWithdrawals, setRiderWithdrawals] = useState<RiderWithdrawalRequest[]>(INITIAL_WITHDRAWAL_REQUESTS);
+  const [riderWithdrawals, setRiderWithdrawals] = useState<RiderWithdrawalRequest[]>([]);
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>(INITIAL_STAFF_MEMBERS);
   const [marketplaceAds, setMarketplaceAds] = useState<MarketplaceAd[]>(INITIAL_MARKETPLACE_ADS);
   const [settlementRecords, setSettlementRecords] = useState<SettlementRecord[]>(INITIAL_SETTLEMENT_RECORDS);
@@ -243,7 +285,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         .eq('user_id', authUser.id),
       client
         .from('shops')
-        .select('id, name, status, is_verified')
+        .select('id, name, status, is_verified, rejection_reason')
         .eq('created_by', authUser.id)
         .order('created_at', { ascending: false })
         .limit(1)
@@ -272,6 +314,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       name: string;
       status: 'pending' | 'active' | 'suspended' | 'rejected';
       is_verified: boolean;
+      rejection_reason: string | null;
     } | null;
     const riderApplication = riderApplicationResult.data as {
       id: string;
@@ -318,6 +361,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             rejected: 'Rejected'
           } as const)[shop.status.toLowerCase() as 'pending' | 'active' | 'suspended' | 'rejected']
         : undefined,
+      shopApplicationRejectionReason: shop?.rejection_reason || undefined,
       termsAcceptedAt: profile?.terms_accepted_at || undefined,
       riderApplicationId: riderApplication?.id,
       riderApplicationStatus: riderApplication?.status
@@ -326,7 +370,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             approved: 'Approved',
             rejected: 'Rejected'
           } as const)[riderApplication.status]
-        : undefined
+        : undefined,
+      riderApplicationRejectionReason: riderApplication?.rejection_reason || undefined
     };
 
     return {
@@ -339,17 +384,36 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const account = await loadAccount(authUser);
     setCurrentUser(account.user);
     setProfileCompletionRequired(account.profileCompletionRequired);
-    setIsAuthModalOpen(false);
-    await loadMarketplaceCatalog(account.user);
-    await loadOrders(account.user);
 
     if (account.user.role === 'seller') {
       setCurrentPageRaw('seller');
     } else if (account.user.role === 'admin') {
       setCurrentPageRaw('admin');
-      await loadRiderApplications();
     } else if (currentPage === 'seller' || currentPage === 'admin') {
       setCurrentPageRaw('home');
+    }
+    setIsAuthModalOpen(false);
+
+    try {
+      await loadMarketplaceCatalog(account.user);
+      await loadOrders(account.user);
+    } catch (error) {
+      setBackendStatus('error');
+      showToast(
+        `Signed in, but marketplace data could not be loaded: ${error instanceof Error ? error.message : 'Please try refreshing.'}`,
+        'error'
+      );
+    }
+
+    if (account.user.role === 'admin') {
+      try {
+        await loadRiderApplications();
+      } catch (error) {
+        showToast(
+          `Admin dashboard opened, but applications could not be loaded: ${error instanceof Error ? error.message : 'Please refresh requests.'}`,
+          'error'
+        );
+      }
     }
     return account;
   };
@@ -362,7 +426,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (error) throw error;
     if (!data.user) throw new Error('Sign-in did not return an account.');
 
-    closeLoginModal();
     const account = await refreshAccount(data.user);
     showToast(`Welcome back, ${account.user.name}!`);
     if (account.profileCompletionRequired) {
@@ -554,14 +617,29 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       throw error;
     }
 
-    const { data: authData, error: authError } = await client.auth.getUser();
-    if (authError) throw authError;
-    if (!authData.user) throw new Error('Shop application was submitted, but the account could not be refreshed.');
-
-    const account = await refreshAccount(authData.user);
-    setCurrentUser({ ...account.user, shopApplicationId: data as string, shopApplicationStatus: 'Pending' });
+    const applicationId = data as string;
+    setCurrentUser((user) => user
+      ? { ...user, shopApplicationId: applicationId, shopApplicationStatus: 'Pending' }
+      : user);
     setIsShopApplicationModalOpen(false);
-    showToast('Shop application submitted. You can sign in as a customer while it is under review.');
+    showToast('Shop application submitted successfully. It is now pending admin review.', 'success');
+
+    // The application is already saved. Refresh account details in the background so a
+    // session refresh failure cannot leave the completed form open or invite a duplicate.
+    const { data: authData, error: authError } = await client.auth.getUser();
+    if (authError || !authData.user) {
+      showToast('Your application was submitted. Sign in again to see its latest status.', 'info');
+      return;
+    }
+    try {
+      const account = await refreshAccount(authData.user);
+      setCurrentUser({ ...account.user, shopApplicationId: applicationId, shopApplicationStatus: 'Pending' });
+    } catch (error) {
+      showToast(
+        `Your application was submitted, but account details could not be refreshed: ${error instanceof Error ? error.message : 'Please sign in again.'}`,
+        'info'
+      );
+    }
   };
 
   const getShopApplicationDocuments = useCallback(async (shopId: string) => {
@@ -654,10 +732,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const loadMarketplaceCatalog = async (viewer: User | null = currentUser) => {
     const client = getSupabaseClient();
-    const [shopResult, productResult, costResult] = await Promise.all([
+    const [shopResult, productResult, costResult, payoutResult] = await Promise.all([
       client
         .from('shops')
-        .select('id, name, slug, tagline, description, category, phone, email, image_path, banner_path, province, district, sector, cell, street, landmark, latitude, longitude, status, is_verified, created_at')
+        .select('id, name, slug, tagline, description, category, phone, email, image_path, banner_path, province, district, sector, cell, street, landmark, latitude, longitude, status, is_verified, rejection_reason, created_at, open_time, close_time, is_open')
         .order('created_at', { ascending: false }),
       client
         .from('products')
@@ -665,12 +743,16 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         .order('created_at', { ascending: false }),
       viewer?.role === 'seller' || viewer?.role === 'admin'
         ? client.from('product_costs').select('product_id, purchase_price_rwf')
+        : Promise.resolve({ data: [], error: null }),
+      viewer?.role === 'seller' || viewer?.role === 'admin'
+        ? client.from('shop_payout_accounts').select('shop_id, merchant_code, account_name, phone')
         : Promise.resolve({ data: [], error: null })
     ]);
 
     if (shopResult.error) throw shopResult.error;
     if (productResult.error) throw productResult.error;
     if (costResult.error) throw costResult.error;
+    if (payoutResult.error) throw payoutResult.error;
 
     const rows = (shopResult.data || []) as {
       id: string;
@@ -693,7 +775,20 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       longitude: number | null;
       status: 'pending' | 'active' | 'suspended' | 'rejected';
       is_verified: boolean;
+      rejection_reason: string | null;
+      created_at: string;
+      open_time: string | null;
+      close_time: string | null;
+      is_open: boolean;
     }[];
+    const payoutByShop = new Map(
+      ((payoutResult.data || []) as {
+        shop_id: string;
+        merchant_code: string;
+        account_name: string;
+        phone: string | null;
+      }[]).map((payout) => [payout.shop_id, payout])
+    );
     const imageUrl = (bucket: string, path: string | null) => {
       if (!path) return '';
       if (/^(https?:|data:)/i.test(path)) return path;
@@ -709,13 +804,21 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         letter: row.name.charAt(0).toUpperCase(),
         image: imageUrl('shop-media', row.image_path),
         bannerImage: imageUrl('shop-media', row.banner_path) || undefined,
+        imagePath: row.image_path || undefined,
+        bannerImagePath: row.banner_path || undefined,
         gradient: 'from-[#00A896] to-[#028090]',
         location: location || row.landmark || row.street || row.district || 'Rwanda',
         district: row.district || '',
         category: row.category,
         rating: 0,
         reviewsCount: 0,
-        openHours: 'Hours not set',
+        openHours: row.open_time && row.close_time ? `${row.open_time} - ${row.close_time}` : 'Hours not set',
+        openTime: row.open_time || undefined,
+        closeTime: row.close_time || undefined,
+        isOpen: row.is_open,
+        momoCode: payoutByShop.get(row.id)?.merchant_code,
+        momoName: payoutByShop.get(row.id)?.account_name,
+        momoPhone: payoutByShop.get(row.id)?.phone || undefined,
         status: ({
           pending: 'Pending',
           active: 'Active',
@@ -726,7 +829,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         phone: row.phone || '',
         email: row.email || undefined,
         isVerified: row.is_verified,
-        rejectionReason: undefined,
+        rejectionReason: row.rejection_reason || undefined,
+        appliedAt: row.created_at,
         locationDetails: {
           province: row.province || '',
           district: row.district || '',
@@ -785,6 +889,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setProducts(loadedProducts);
     setSelectedShopId((current) => current || (loadedShops[0]?.id ?? ''));
     setBackendStatus('ready');
+  };
+
+  const refreshMarketplaceData = async () => {
+    await loadMarketplaceCatalog(currentUser);
+    if (currentUser?.role === 'admin') await loadRiderApplications();
   };
 
   const loadOrders = useCallback(async (viewer: User | null = currentUser) => {
@@ -986,7 +1095,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setCurrentUser({
       ...account.user,
       riderApplicationId: data as string,
-      riderApplicationStatus: 'Pending'
+      riderApplicationStatus: 'Pending',
+      riderApplicationRejectionReason: undefined
     });
     setIsRiderApplicationModalOpen(false);
     showToast('Rider application submitted. We will notify you after admin review.');
@@ -1012,11 +1122,55 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const loadRiderWithdrawals = async () => {
+    const client = getSupabaseClient();
+    const { data, error } = await client
+      .from('rider_withdrawal_requests')
+      .select('id,rider_id,amount_rwf,status,transaction_reference,requested_at,reviewed_at')
+      .order('requested_at', { ascending: false });
+    if (error) throw error;
+    const requests = (data || []) as {
+      id: string; rider_id: string; amount_rwf: number; status: 'pending' | 'approved' | 'rejected';
+      transaction_reference: string | null; requested_at: string; reviewed_at: string | null;
+    }[];
+    const userIds = [...new Set(requests.map((request) => request.rider_id))];
+    const { data: profiles, error: profileError } = userIds.length
+      ? await client.from('rider_applications').select('user_id,full_name,phone').in('user_id', userIds)
+      : { data: [], error: null };
+    if (profileError) throw profileError;
+    setRiderWithdrawals(requests.map((request) => {
+      const profile = (profiles || []).find((item) => item.user_id === request.rider_id);
+      return {
+        id: request.id,
+        riderId: request.rider_id,
+        riderName: profile?.full_name || 'Rider',
+        riderPhone: profile?.phone || '',
+        amount: Number(request.amount_rwf),
+        momoNumber: profile?.phone || '',
+        requestedAt: new Date(request.requested_at).toLocaleString(),
+        status: request.status === 'pending' ? 'Pending' : request.status === 'approved' ? 'Approved' : 'Rejected',
+        transactionRef: request.transaction_reference || undefined,
+        processedAt: request.reviewed_at ? new Date(request.reviewed_at).toLocaleString() : undefined
+      };
+    }));
+  };
+
   useEffect(() => {
     if (!supabase) {
       setAuthLoading(false);
       return;
     }
+
+    void getSupabaseClient()
+      .from('rider_dispatch_settings')
+      .select('delivery_base_fee_rwf')
+      .eq('singleton', true)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!error && data) {
+          setDeliveryRules((rules) => ({ ...rules, deliveryBaseFee: Number(data.delivery_base_fee_rwf) }));
+        }
+      });
 
     void loadMarketplaceCatalog().catch((error: unknown) => {
       setBackendStatus('error');
@@ -1048,14 +1202,24 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setCurrentUser(account.user);
         setProfileCompletionRequired(account.profileCompletionRequired);
         setIsAuthModalOpen(false);
-        await loadMarketplaceCatalog(account.user);
-        await loadOrders(account.user);
         if (account.user.role === 'seller') setCurrentPageRaw('seller');
-        if (account.user.role === 'admin') {
-          setCurrentPageRaw('admin');
-          await loadRiderApplications();
-        }
+        if (account.user.role === 'admin') setCurrentPageRaw('admin');
         setAuthLoading(false);
+        try {
+          await loadMarketplaceCatalog(account.user);
+          await loadOrders(account.user);
+          if (account.user.role === 'admin') {
+            await loadRiderApplications();
+            await loadRiderWithdrawals();
+          }
+        } catch (error) {
+          if (!active) return;
+          setBackendStatus('error');
+          showToast(
+            `Signed in, but some dashboard data could not be loaded: ${error instanceof Error ? error.message : 'Please refresh and try again.'}`,
+            'error'
+          );
+        }
       } catch (error) {
         if (!active) return;
         setAuthLoading(false);
@@ -1124,6 +1288,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Cart operations
   const addToCart = (product: Product, quantity = 1) => {
+    if (cart.length > 0 && cart.some((item) => item.product.shopId !== product.shopId)) {
+      showToast('An order can only contain items from one shop. Complete or clear your current cart before shopping at another shop.', 'info');
+      return;
+    }
+
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
       if (existing) {
@@ -1165,7 +1334,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const cartGrandTotal = cartSubtotal + cartDeliveryFee;
 
   // Checkout function
-  const checkoutCart = async (customerName: string, phone: string, address: string, notes?: string): Promise<Order | null> => {
+  const checkoutCart = async (customerName: string, phone: string, address: string, notes?: string, gpsCoords?: { lat: number; lng: number }): Promise<Order | null> => {
     if (!currentUser) {
       openLoginModal();
       showToast('Please sign in or create an account to place an order.', 'info');
@@ -1174,6 +1343,16 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     if (cart.length === 0) {
       showToast('Your cart is empty', 'error');
+      return null;
+    }
+
+    if (cart.some((item) => item.product.shopId !== cart[0]?.product.shopId)) {
+      showToast('Your cart has items from more than one shop. Place separate orders for each shop.', 'error');
+      return null;
+    }
+
+    if (!supabase) {
+      showToast('Orders are unavailable because the marketplace database is not connected.', 'error');
       return null;
     }
 
@@ -1196,8 +1375,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           p_customer_name: customerName.trim(),
           p_customer_phone: phone.trim(),
           p_delivery_address: address.trim(),
-          p_delivery_latitude: null,
-          p_delivery_longitude: null,
+          p_delivery_latitude: gpsCoords?.lat ?? null,
+          p_delivery_longitude: gpsCoords?.lng ?? null,
           p_delivery_fee_rwf: cartDeliveryFee,
           p_items: itemsPayload,
           p_notes: notes?.trim() || null
@@ -1220,44 +1399,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     }
 
-    // Fallback if supabase client is not connected
-    const newOrderNumber = `#KORA-${1050 + orders.length}`;
-    const newOrder: Order = {
-      id: `order-${Date.now()}`,
-      orderNumber: newOrderNumber,
-      shopId,
-      shopName: cart[0]?.product.shopName || '',
-      customerName,
-      customerPhone: phone,
-      deliveryAddress: address,
-      items: [...cart],
-      itemsSubtotal: cartSubtotal,
-      deliveryFee: cartDeliveryFee,
-      totalPrice: cartGrandTotal,
-      placedTime: 'Just now',
-      status: 'Received',
-      paymentStatus: 'Not paid',
-      rider: undefined
-    };
-
-    setOrders((prev) => [newOrder, ...prev]);
-
-    const newNotification: ShopNotification = {
-      id: `notif-${Date.now()}`,
-      title: `New Order ${newOrderNumber} Placed!`,
-      message: `${customerName} placed an order for ${cart.length} items (${cartGrandTotal.toLocaleString()} RWF).`,
-      timestamp: 'Just now',
-      type: 'order',
-      read: false,
-      orderId: newOrder.id
-    };
-    setNotifications((prev) => [newNotification, ...prev]);
-
-    clearCart();
-    setIsCartOpen(false);
-    setCurrentPage('orders');
-    showToast(`Order ${newOrderNumber} placed! Express rider dispatched.`, 'success');
-    return newOrder;
+    return null;
   };
 
   const submitPaymentProof = async (
@@ -1326,7 +1468,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return;
         }
       } catch (err) {
-        console.warn('Update order status caught error:', err);
+        showToast(`Could not update order: ${err instanceof Error ? err.message : 'Database request failed.'}`, 'error');
+        return;
       }
     }
 
@@ -1374,7 +1517,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return;
         }
       } catch (err) {
-        console.warn('Mark order paid caught error:', err);
+        showToast(`Could not mark order as paid: ${err instanceof Error ? err.message : 'Database request failed.'}`, 'error');
+        return;
       }
     }
 
@@ -1424,7 +1568,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return;
         }
       } catch (err) {
-        console.warn('Reject payment proof caught error:', err);
+        showToast(`Could not reject payment proof: ${err instanceof Error ? err.message : 'Database request failed.'}`, 'error');
+        return;
       }
     }
 
@@ -1450,7 +1595,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return;
         }
       } catch (err) {
-        console.warn('Cancel order caught error:', err);
+        showToast(`Could not cancel order: ${err instanceof Error ? err.message : 'Database request failed.'}`, 'error');
+        return;
       }
     }
 
@@ -1476,96 +1622,39 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const completeOrderByCustomer = async (orderId: string, rating?: number, review?: string) => {
-    if (supabase) {
-      try {
-        const client = getSupabaseClient();
-        const { error } = await client
-          .from('orders')
-          .update({
-            completed_by_customer: true,
-            rider_rating: rating || null,
-            rider_review: review || null
-          })
-          .eq('id', orderId);
-
-        if (error) {
-          console.warn('Complete order error:', error.message);
-        }
-      } catch (err) {
-        console.warn('Complete order caught error:', err);
-      }
+    const { error } = await getSupabaseClient().rpc('rate_completed_delivery', {
+      p_order_id: orderId,
+      p_rating: rating ?? 5,
+      p_review: review || null
+    });
+    if (error) {
+      showToast(`Unable to confirm delivery: ${error.message}`, 'error');
+      throw error;
     }
-    let assignedRiderId: string | undefined;
-    let fee = 0;
-    let ordNum = '';
-
-    setOrders((prev) =>
-      prev.map((ord) => {
-        if (ord.id === orderId) {
-          assignedRiderId = ord.rider?.id;
-          fee = ord.deliveryFee;
-          ordNum = ord.orderNumber;
-          return {
-            ...ord,
-            status: 'Delivered' as OrderStatus,
-            completedByCustomer: true,
-            riderRating: rating || ord.riderRating,
-            riderReview: review || ord.riderReview
-          };
-        }
-        return ord;
-      })
-    );
-
-    // Credit delivery fee to the rider's wallet balance & complete trip
-    if (assignedRiderId) {
-      setRiders((prev) =>
-        prev.map((r) => {
-          if (r.id === assignedRiderId) {
-            const newTrips = r.tripsCount + 1;
-            const newRating = rating
-              ? Number(((r.rating * r.tripsCount + rating) / newTrips).toFixed(1))
-              : r.rating;
-            return {
-              ...r,
-              status: 'Active',
-              walletBalance: r.walletBalance + fee,
-              totalEarnings: r.totalEarnings + fee,
-              tripsCount: newTrips,
-              rating: newRating
-            };
-          }
-          return r;
-        })
-      );
-    }
-
-    showToast(`Order ${ordNum} marked as received! Rider credited +${fee.toLocaleString()} RWF.`);
+    setOrders((previous) => previous.map((order) => order.id === orderId
+      ? { ...order, status: 'Delivered', completedByCustomer: true, riderRating: rating ?? 5, riderReview: review }
+      : order));
+    showToast('Delivery confirmed. Thank you for shopping with us.', 'success');
   };
 
-  const rateRider = (orderId: string, rating: number, review?: string) => {
-    let riderId: string | undefined;
+  const rateRider = async (orderId: string, rating: number, review?: string) => {
+    const { error } = await getSupabaseClient().rpc('rate_completed_delivery', {
+      p_order_id: orderId,
+      p_rating: rating,
+      p_review: review || null
+    });
+    if (error) {
+      showToast(`Unable to save rider rating: ${error.message}`, 'error');
+      throw error;
+    }
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          riderId = ord.rider?.id;
           return { ...ord, riderRating: rating, riderReview: review };
         }
         return ord;
       })
     );
-
-    if (riderId) {
-      setRiders((prev) =>
-        prev.map((r) => {
-          if (r.id === riderId) {
-            const newRating = Number(((r.rating * 4 + rating) / 5).toFixed(1));
-            return { ...r, rating: newRating };
-          }
-          return r;
-        })
-      );
-    }
 
     showToast(`Thank you for rating your rider ${rating} stars!`);
   };
@@ -1603,17 +1692,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return { imagePath: value, uploadedPath: null };
     }
 
-    let imageBlob: Blob;
-    try {
-      imageBlob = await (await fetch(value)).blob();
-    } catch {
-      throw new Error('The selected product image could not be read.');
-    }
+    let imageBlob = blobFromDataUrl(value);
     const extensionByType: Record<string, string> = {
       'image/jpeg': 'jpg',
       'image/png': 'png',
       'image/webp': 'webp'
     };
+    imageBlob = await optimizeUploadImage(imageBlob);
     const extension = extensionByType[imageBlob.type];
     if (!extension) throw new Error('Product images must be JPG, PNG, or WebP.');
     if (imageBlob.size > 5 * 1024 * 1024) throw new Error('Product images must be 5 MB or smaller.');
@@ -1691,7 +1776,37 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
       throw mutation.error;
     }
-    await loadMarketplaceCatalog(currentUser);
+    const persistedId = productId || (typeof mutation.data === 'string' ? mutation.data : undefined);
+    const shop = shops.find((entry) => entry.id === shopId);
+    const imageUrl = image.imagePath
+      ? (/^https?:\/\//i.test(image.imagePath)
+        ? image.imagePath
+        : client.storage.from('product-media').getPublicUrl(image.imagePath).data.publicUrl)
+      : '';
+    if (persistedId) {
+      setProducts((current) => {
+        const saved: Product = {
+          ...products.find((entry) => entry.id === persistedId),
+          ...productData,
+          id: persistedId,
+          name,
+          category: productData.category!,
+          description: productData.description?.trim() || '',
+          unit,
+          price: Number(price),
+          purchasePrice: Number(purchasePrice),
+          stock: Number(stock),
+          shopId,
+          shopName: shop?.name || productData.shopName || 'Shop',
+          image: imageUrl,
+          status: productData.status || 'Enabled',
+          discount: discount === null ? '' : `${discount}%`
+        };
+        return current.some((entry) => entry.id === persistedId)
+          ? current.map((entry) => entry.id === persistedId ? saved : entry)
+          : [saved, ...current];
+      });
+    }
   };
 
   const toggleProductStatus = async (productId: string) => {
@@ -1703,7 +1818,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         p_enabled: product.status !== 'Enabled'
       });
       if (error) throw error;
-      await loadMarketplaceCatalog(currentUser);
+      setProducts((current) => current.map((entry) => entry.id === productId
+        ? { ...entry, status: product.status === 'Enabled' ? 'Disabled' : 'Enabled' }
+        : entry));
       showToast(`Product ${product.status === 'Enabled' ? 'disabled' : 'enabled'}.`);
     } catch (error) {
       showToast(
@@ -1736,7 +1853,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         p_shop_id: product.shopId
       });
       if (error) throw error;
-      await loadMarketplaceCatalog(currentUser);
+      setProducts((current) => current.filter((entry) => entry.id !== productId));
       showToast('Product deleted from inventory', 'info');
     } catch (error) {
       showToast(
@@ -1848,16 +1965,172 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast(`Successfully cleared ${amount.toLocaleString()} RWF and recorded as Paid!`, 'success');
   };
 
-  const updateShopSettings = (shopId: string, settings: Partial<Shop>) => {
-    setShops((prev) =>
-      prev.map((s) => (s.id === shopId ? { ...s, ...settings } : s))
-    );
-    showToast('Shop profile, hours & MoMo Pay settings saved!');
+  const uploadShopImage = async (shopId: string, image: string | undefined) => {
+    const value = image?.trim();
+    if (!value) return null;
+    if (!value.startsWith('data:')) {
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        throw new Error('Shop images must be uploaded files or valid HTTP(S) URLs.');
+      }
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        throw new Error('Shop image URLs must use HTTP or HTTPS.');
+      }
+      return value;
+    }
+
+    let blob = blobFromDataUrl(value);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
+      throw new Error('Shop images must be JPG, PNG, or WebP.');
+    }
+    if (blob.size > 15 * 1024 * 1024) throw new Error('Choose an image smaller than 15 MB before upload.');
+
+    try {
+      const bitmap = await createImageBitmap(blob);
+      const scale = Math.min(1, 1600 / bitmap.width, 1200 / bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const drawingContext = canvas.getContext('2d');
+      if (drawingContext) {
+        drawingContext.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const optimized = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
+        if (optimized) blob = optimized;
+      }
+      bitmap.close();
+    } catch {
+      // Keep the original image if this browser cannot resize it.
+    }
+
+    const extensions: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp'
+    };
+    const extension = extensions[blob.type];
+    if (!extension) throw new Error('Shop images must be JPG, PNG, or WebP.');
+    if (blob.size > 5 * 1024 * 1024) throw new Error('Shop images must be 5 MB or smaller.');
+
+    const path = `${shopId}/${crypto.randomUUID()}.${extension}`;
+    const { error } = await getSupabaseClient().storage
+      .from('shop-media')
+      .upload(path, blob, { upsert: false, contentType: blob.type, cacheControl: '31536000' });
+    if (error) throw new Error(`Image upload failed: ${error.message}`);
+    return path;
   };
 
-  const updateDeliveryRules = (newRules: DeliveryRuleConfig) => {
+  const updateShopSettings = async (shopId: string, settings: Partial<Shop>) => {
+    if (currentUser?.role !== 'admin' && (currentUser?.role !== 'seller' || currentUser.shopId !== shopId)) {
+      throw new Error('You are not allowed to update this shop.');
+    }
+
+    const uploadedPaths: string[] = [];
+    let shopSettingsSaved = false;
+    try {
+      const existingShop = shops.find((shop) => shop.id === shopId);
+      const imageInput = settings.image === existingShop?.image
+        ? existingShop?.imagePath || settings.image
+        : settings.image;
+      const bannerInput = settings.bannerImage === existingShop?.bannerImage
+        ? existingShop?.bannerImagePath || settings.bannerImage
+        : settings.bannerImage;
+      const imagePath = settings.image === undefined ? undefined : await uploadShopImage(shopId, imageInput);
+      if (imagePath && !/^https?:\/\//i.test(imagePath)) uploadedPaths.push(imagePath);
+      const bannerPath = settings.bannerImage === undefined ? undefined : await uploadShopImage(shopId, bannerInput);
+      if (bannerPath && !/^https?:\/\//i.test(bannerPath)) uploadedPaths.push(bannerPath);
+
+      const shopUpdate: Record<string, string | boolean | null> = {};
+      if (settings.tagline !== undefined) shopUpdate.tagline = settings.tagline || null;
+      if (imagePath !== undefined) shopUpdate.image_path = imagePath;
+      if (bannerPath !== undefined) shopUpdate.banner_path = bannerPath;
+      if (settings.openTime !== undefined) shopUpdate.open_time = settings.openTime || null;
+      if (settings.closeTime !== undefined) shopUpdate.close_time = settings.closeTime || null;
+      if (settings.isOpen !== undefined) shopUpdate.is_open = settings.isOpen;
+
+      const client = getSupabaseClient();
+      if (Object.keys(shopUpdate).length > 0) {
+        const { data, error } = await client
+          .from('shops')
+          .update(shopUpdate)
+          .eq('id', shopId)
+          .select('id')
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('Shop settings were not saved. Check the shop account and database migration.');
+      }
+      shopSettingsSaved = true;
+
+      const replacedPaths = [
+        imagePath !== undefined && existingShop?.imagePath !== imagePath ? existingShop?.imagePath : undefined,
+        bannerPath !== undefined && existingShop?.bannerImagePath !== bannerPath ? existingShop?.bannerImagePath : undefined
+      ].filter((path): path is string => typeof path === 'string' && !/^https?:\/\//i.test(path));
+      if (replacedPaths.length > 0) {
+        const { error: cleanupError } = await client.storage.from('shop-media').remove(replacedPaths);
+        if (cleanupError) showToast(`Settings saved, but old images could not be removed: ${cleanupError.message}`, 'info');
+      }
+
+      if (settings.momoCode !== undefined || settings.momoName !== undefined || settings.momoPhone !== undefined) {
+        if ((settings.momoCode !== undefined && settings.momoCode.trim().length < 3)
+          || (settings.momoName !== undefined && settings.momoName.trim().length < 2)) {
+          throw new Error('Enter a valid merchant code and account name before saving payment details.');
+        }
+        const payoutUpdate: Record<string, string | null> = {};
+        if (settings.momoCode !== undefined) payoutUpdate.merchant_code = settings.momoCode.trim();
+        if (settings.momoName !== undefined) payoutUpdate.account_name = settings.momoName.trim();
+        if (settings.momoPhone !== undefined) payoutUpdate.phone = settings.momoPhone || null;
+        const { data, error } = await client
+          .from('shop_payout_accounts')
+          .update(payoutUpdate)
+          .eq('shop_id', shopId)
+          .select('shop_id')
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('Shop payment details were not saved. Contact support to review the merchant account.');
+      }
+
+      setShops((current) => current.map((entry) => entry.id !== shopId ? entry : {
+        ...entry,
+        ...settings,
+        imagePath: imagePath ?? entry.imagePath,
+        bannerImagePath: bannerPath ?? entry.bannerImagePath,
+        image: imagePath ? (/^https?:\/\//i.test(imagePath) ? imagePath : client.storage.from('shop-media').getPublicUrl(imagePath).data.publicUrl) : entry.image,
+        bannerImage: bannerPath ? (/^https?:\/\//i.test(bannerPath) ? bannerPath : client.storage.from('shop-media').getPublicUrl(bannerPath).data.publicUrl) : entry.bannerImage
+      }));
+      showToast('Shop images and settings saved successfully.', 'success');
+    } catch (error) {
+      if (!shopSettingsSaved && uploadedPaths.length > 0) {
+        const { error: cleanupError } = await getSupabaseClient().storage.from('shop-media').remove(uploadedPaths);
+        if (cleanupError) {
+          throw new Error(`${error instanceof Error ? error.message : 'Shop settings could not be saved.'} Uploaded images could not be cleaned up: ${cleanupError.message}`);
+        }
+      }
+      const message = error instanceof Error ? error.message : 'Shop settings could not be saved.';
+      if (/bucket not found|shop-media|open_time|close_time|is_open|shop_payout_accounts|schema cache/i.test(message)) {
+        throw new Error(`${message} Apply the Supabase migration supabase/migrations/20261206100000_shop_media_storage.sql, then retry.`);
+      }
+      throw error;
+    }
+  };
+
+  const updateDeliveryRules = async (newRules: DeliveryRuleConfig) => {
+    if (currentUser?.role !== 'admin') throw new Error('Only an admin can update delivery settings.');
+    const client = getSupabaseClient();
+    const { data: storedSettings, error: settingsError } = await client
+      .from('rider_dispatch_settings')
+      .select('offer_timeout_seconds,max_offer_distance_km')
+      .eq('singleton', true)
+      .maybeSingle();
+    if (settingsError) throw new Error(`${settingsError.message} Apply the rider dispatch database migration first.`);
+    const { error } = await client.rpc('set_rider_dispatch_settings', {
+      p_offer_timeout_seconds: storedSettings?.offer_timeout_seconds ?? 45,
+      p_max_offer_distance_km: storedSettings?.max_offer_distance_km ?? 15,
+      p_delivery_base_fee_rwf: Math.round(newRules.deliveryBaseFee)
+    });
+    if (error) throw error;
     setDeliveryRules(newRules);
-    showToast('Delivery and commission rules saved!');
+    showToast('Delivery fee saved to the marketplace database. Other platform settings are saved for this session.', 'success');
   };
 
   const addNewProduct = async (productData: Partial<Product>) => {
@@ -1968,54 +2241,37 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Super Admin: Approve rider wallet withdrawal & record proof
-  const approveRiderWithdrawal = (withdrawalId: string, proofUrl?: string, transactionRef?: string) => {
+  const approveRiderWithdrawal = async (withdrawalId: string, _proofUrl?: string, transactionRef?: string) => {
     const withdrawal = riderWithdrawals.find((w) => w.id === withdrawalId);
     if (!withdrawal) return;
-
-    // Deduct from rider's wallet balance
-    setRiders((prev) =>
-      prev.map((r) => {
-        if (r.id === withdrawal.riderId) {
-          return {
-            ...r,
-            walletBalance: Math.max(0, r.walletBalance - withdrawal.amount)
-          };
-        }
-        return r;
-      })
-    );
-
-    // Update withdrawal record
-    setRiderWithdrawals((prev) =>
-      prev.map((w) =>
-        w.id === withdrawalId
-          ? {
-              ...w,
-              status: 'Approved',
-              proofUrl: proofUrl || 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80',
-              transactionRef: transactionRef || `MTN-RW-${Math.floor(100000 + Math.random() * 900000)}`,
-              processedAt: 'Just now'
-            }
-          : w
-      )
-    );
-    showToast(`Approved payout of ${withdrawal.amount.toLocaleString()} RWF for ${withdrawal.riderName}!`, 'success');
+    const { error } = await getSupabaseClient().rpc('review_rider_withdrawal', {
+      p_request_id: withdrawalId,
+      p_approve: true,
+      p_admin_note: null,
+      p_transaction_reference: transactionRef?.trim() || null
+    });
+    if (error) {
+      showToast(`Unable to approve withdrawal: ${error.message}`, 'error');
+      return;
+    }
+    await loadRiderWithdrawals();
+    showToast(`Withdrawal approved for ${withdrawal.riderName}. Transfer ${withdrawal.amount.toLocaleString()} RWF and record the actual transaction reference.`, 'success');
   };
 
   // Super Admin: Reject withdrawal
-  const rejectRiderWithdrawal = (withdrawalId: string) => {
-    setRiderWithdrawals((prev) =>
-      prev.map((w) =>
-        w.id === withdrawalId
-          ? {
-              ...w,
-              status: 'Rejected',
-              processedAt: 'Just now'
-            }
-          : w
-      )
-    );
-    showToast('Rider withdrawal request rejected. Funds remain in rider wallet.', 'info');
+  const rejectRiderWithdrawal = async (withdrawalId: string) => {
+    const { error } = await getSupabaseClient().rpc('review_rider_withdrawal', {
+      p_request_id: withdrawalId,
+      p_approve: false,
+      p_admin_note: 'Rejected by marketplace admin',
+      p_transaction_reference: null
+    });
+    if (error) {
+      showToast(`Unable to reject withdrawal: ${error.message}`, 'error');
+      return;
+    }
+    await loadRiderWithdrawals();
+    showToast('Withdrawal request rejected. The funds remain in the rider wallet.', 'info');
   };
 
   // Super Admin: Add Staff Member
@@ -2127,6 +2383,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         closeRiderApplicationModal,
         submitRiderApplication,
         riderApplications,
+        refreshMarketplaceData,
         reviewRiderApplication,
         openRiderApplicationDocument,
         supabaseConfigured,

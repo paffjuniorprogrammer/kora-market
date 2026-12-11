@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Kora Rider",
+    "slug": "kora-rider",
+    "scheme": "korarider",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.kora.marketplace.rider"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Kora Rider uses your location to offer nearby deliveries and guide you to pickup and dropoff."
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "89694ddc-3f27-4c07-96ea-7c4f2f32e3b1"
+      }
+    },
+    "owner": "paff-pro"
+  }
+}

@@ -91,7 +91,7 @@ export const ShopApplicationModal: React.FC = () => {
           }
           const signedIn = await registerClient(applicantFullName, email, phone, accountPassword);
           if (!signedIn) {
-            showToast('Account registered! Verify your email to activate and finalize your shop application.', 'info');
+            showToast('Account created. Verify your email, then sign in to submit your shop application. The shop request has not been submitted yet.', 'info');
             setIsSubmitting(false);
             return;
           }
@@ -172,6 +172,11 @@ export const ShopApplicationModal: React.FC = () => {
                     ? 'Your application was not approved. Contact Kora Market support if you need more information.'
                     : 'Your application is currently suspended. Contact Kora Market support for assistance.'}
             </p>
+            {currentUser?.shopApplicationRejectionReason && applicationStatus === 'Rejected' && (
+              <p className="mt-3 rounded-xl bg-white/70 p-3 text-sm text-amber-950">
+                Admin feedback: {currentUser.shopApplicationRejectionReason}
+              </p>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6">
@@ -303,7 +308,7 @@ export const ShopApplicationModal: React.FC = () => {
             <div>
               <h2 className="text-sm font-bold text-gray-900">MoMo Pay merchant details</h2>
               <p className="mt-1 text-xs text-gray-500">
-                These details are private and used for account review and future shop settlements. Customers pay the platform.
+                Enter the verified shop payment code and account name. They will be shown with the amount due for this shop at checkout.
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-semibold text-gray-700">

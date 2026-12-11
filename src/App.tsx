@@ -13,6 +13,7 @@ import { ShopDetailPage } from './pages/ShopDetailPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { SellerDashboard } from './pages/SellerDashboard';
 import { AdminControlPage } from './pages/AdminControlPage';
+import { HelpPage } from './pages/HelpPage';
 import { CheckCircle2, Info, AlertCircle } from 'lucide-react';
 
 const MarketplaceApp: React.FC = () => {
@@ -55,6 +56,7 @@ const MarketplaceApp: React.FC = () => {
         {(currentPage === 'orders' || currentPage === 'profile') && <OrdersPage />}
         {currentPage === 'seller' && <SellerDashboard />}
         {currentPage === 'admin' && <AdminControlPage />}
+        {currentPage === 'help' && <HelpPage />}
       </main>
 
       {/* Modals & Drawers */}
@@ -69,11 +71,16 @@ const MarketplaceApp: React.FC = () => {
       {isClientInterface && <MobileBottomNav />}
 
       {/* Toast notifications */}
-      <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 space-y-2 pointer-events-none max-w-sm w-full px-4 sm:px-0">
+      <div
+        aria-live="polite"
+        aria-relevant="additions"
+        className="fixed top-4 right-4 sm:right-6 z-[100] space-y-2 pointer-events-none max-w-sm w-[calc(100%-2rem)] sm:w-full"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto bg-[#13221C]/95 backdrop-blur-md text-white text-xs px-4 py-3 rounded-2xl shadow-xl flex items-center space-x-2.5 border border-white/10 animate-in fade-in slide-in-from-bottom-3 duration-200"
+            role={toast.type === 'error' ? 'alert' : 'status'}
+            className="pointer-events-auto bg-[#13221C]/95 backdrop-blur-md text-white text-xs px-4 py-3 rounded-2xl shadow-xl flex items-center space-x-2.5 border border-white/10 animate-in fade-in slide-in-from-top-3 duration-200"
           >
             {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 text-[#2DD4BF] shrink-0" />}
             {toast.type === 'info' && <Info className="w-4 h-4 text-sky-400 shrink-0" />}

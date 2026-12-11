@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Search, Star, MapPin, CheckCircle2, ArrowRight, Store } from 'lucide-react';
+import { ShopImage } from '../components/ShopImage';
 
 export const ShopsPage: React.FC = () => {
   const { 
@@ -10,6 +11,7 @@ export const ShopsPage: React.FC = () => {
     setGlobalSearch, 
     activeCategory, 
     setActiveCategory,
+    setCurrentPage,
     openShopApplicationModal 
   } = useMarketplace();
 
@@ -17,8 +19,9 @@ export const ShopsPage: React.FC = () => {
   const [maxPrice, setMaxPrice] = useState<string>('500000');
 
   const categories = ['All', 'Groceries', 'Fashion', 'Electronics', 'Home', 'Beauty', 'Drinks'];
+  const hasActiveFilters = Boolean(globalSearch.trim()) || activeCategory !== 'All';
 
-  const filteredShops = shops.filter((shop) => {
+  const filteredShops = shops.filter((shop) => shop.status === 'Active' && shop.isVerified).filter((shop) => {
     const matchesSearch = 
       shop.name.toLowerCase().includes(globalSearch.toLowerCase()) ||
       shop.location.toLowerCase().includes(globalSearch.toLowerCase()) ||
@@ -135,18 +138,38 @@ export const ShopsPage: React.FC = () => {
           </div>
           <h3 className="text-base sm:text-lg font-bold text-gray-900">No shops found</h3>
           <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto">
-            {globalSearch || activeCategory !== 'All'
-              ? 'No shops matched your search or category filter. Try clearing your search.'
-              : 'No verified shops are listed yet. Apply to open and manage your shop on Kora Market!'}
+            {hasActiveFilters
+              ? 'No verified shops match those filters. Clear them to see all available shops.'
+              : 'No verified shops are listed yet. You can return to the marketplace or apply to open a shop.'}
           </p>
-          <div className="pt-1">
-            <button
-              onClick={openShopApplicationModal}
-              className="inline-flex items-center space-x-1.5 bg-[#00A896] hover:bg-[#008B7A] text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Store className="w-4 h-4" />
-              <span>Register Your Shop</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {hasActiveFilters ? (
+              <button
+                onClick={() => {
+                  setGlobalSearch('');
+                  setActiveCategory('All');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#03523B]"
+              >
+                Clear search and filters
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => setCurrentPage('home')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#03523B]"
+                >
+                  Back to marketplace
+                </button>
+                <button
+                  onClick={openShopApplicationModal}
+                  className="inline-flex items-center space-x-1.5 rounded-xl border border-emerald-800/15 bg-white px-4 py-2.5 text-xs font-bold text-[#056B4E] transition-colors hover:bg-emerald-50"
+                >
+                  <Store className="w-4 h-4" />
+                  <span>Register Your Shop</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : (
@@ -160,9 +183,9 @@ export const ShopsPage: React.FC = () => {
               <div>
                 {/* Storefront Image */}
                 <div className="h-44 w-full overflow-hidden relative">
-                  <img
+                  <ShopImage
                     src={shop.image}
-                    alt={shop.name}
+                    name={shop.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent"></div>

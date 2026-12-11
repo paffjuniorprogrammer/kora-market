@@ -17,7 +17,8 @@ import {
   LogOut,
   ShieldCheck,
   Check,
-  ChevronRight
+  ChevronRight,
+  CircleHelp
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -63,16 +64,7 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white shadow-xs">
-      {/* Top Announcement Bar (Express delivery info, without fake phone toggle) */}
-      <div className="bg-[#E6F7F5] border-b border-[#00A896]/20 px-3 sm:px-4 py-1.5 text-[11px] text-[#007A6D] font-medium flex items-center justify-between">
-        <div className="flex items-center space-x-2 truncate mx-auto sm:mx-0">
-          <span className="flex h-2 w-2 rounded-full bg-[#00A896] animate-pulse shrink-0"></span>
-          <span className="truncate">🇷🇼 <strong>Kora Market</strong>: Express motorcycle delivery across Musanze & Kigali · Supporting local Rwandan shops</span>
-        </div>
-
-      </div>
-
+    <header className="sticky top-0 z-40 bg-white/95 shadow-sm backdrop-blur-xl">
       {/* Main Top Header matching KORA MARKET Branding */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3">
         <div className="flex items-center justify-between gap-2.5 sm:gap-6">
@@ -285,14 +277,14 @@ export const Header: React.FC = () => {
             {/* "Become a Seller" Button */}
             <button
               onClick={openShopApplicationModal}
-              className="bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold px-3.5 py-2 rounded-full transition-all shadow-xs hover:shadow-md cursor-pointer active:scale-95 hidden md:flex items-center space-x-1"
+              className="hidden md:flex items-center space-x-1 rounded-full border border-emerald-800/15 px-3 py-2 text-xs font-bold text-[#056B4E] transition-colors hover:bg-[#EAF8F2] cursor-pointer"
             >
               <Briefcase className="w-3.5 h-3.5" />
               <span>Sell on Kora</span>
             </button>
             <button
               onClick={openRiderApplicationModal}
-              className="hidden lg:flex items-center space-x-1 rounded-full border border-[#00A896]/25 px-3 py-2 text-xs font-bold text-[#007A6D] transition-colors hover:bg-[#E6F7F5]"
+              className="hidden xl:flex items-center space-x-1 px-2 py-2 text-xs font-semibold text-slate-500 transition-colors hover:text-[#056B4E]"
             >
               <Bike className="h-3.5 w-3.5" />
               <span>Become a rider</span>
@@ -339,27 +331,17 @@ export const Header: React.FC = () => {
       </div>
 
       {/* Client Sub-Navigation Bar (Teal Bar) */}
-      <div className="bg-[#00A896] text-white text-xs font-medium">
+      <div className="bg-white border-t border-gray-100 text-xs font-medium text-slate-600">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center space-x-1 sm:space-x-3 h-10 overflow-x-auto no-scrollbar">
+          <div className="flex items-center space-x-1 sm:space-x-2 h-12 overflow-x-auto no-scrollbar">
             
-            {/* All Categories Button */}
-            <button
-              onClick={() => handleNav('shops')}
-              className="flex items-center space-x-1.5 bg-[#008B7A] hover:bg-[#007A6D] text-white px-3 py-1.5 rounded-lg font-bold shrink-0 cursor-pointer transition-colors"
-            >
-              <Menu className="w-3.5 h-3.5" />
-              <span>All Categories</span>
-              <ChevronDown className="w-3 h-3 opacity-80" />
-            </button>
-
             {/* Nav items for Client */}
             <button
               onClick={() => handleNav('home')}
               className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                 currentPage === 'home'
-                  ? 'bg-white text-[#00A896] font-bold shadow-xs'
-                  : 'text-white/90 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#EAF8F2] text-[#056B4E] font-bold'
+                  : 'text-slate-600 hover:text-[#056B4E] hover:bg-slate-50'
               }`}
             >
               <Home className="w-3.5 h-3.5" />
@@ -370,24 +352,36 @@ export const Header: React.FC = () => {
               onClick={() => handleNav('shops')}
               className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                 currentPage === 'shops'
-                  ? 'bg-white text-[#00A896] font-bold shadow-xs'
-                  : 'text-white/90 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#EAF8F2] text-[#056B4E] font-bold'
+                  : 'text-slate-600 hover:text-[#056B4E] hover:bg-slate-50'
               }`}
             >
               <Store className="w-3.5 h-3.5" />
-              <span>Explore Shops</span>
+              <span>Shops</span>
             </button>
 
             <button
               onClick={() => handleNav('orders')}
               className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                 currentPage === 'orders'
-                  ? 'bg-white text-[#00A896] font-bold shadow-xs'
-                  : 'text-white/90 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#EAF8F2] text-[#056B4E] font-bold'
+                  : 'text-slate-600 hover:text-[#056B4E] hover:bg-slate-50'
               }`}
             >
               <Bike className="w-3.5 h-3.5" />
-              <span>Live Delivery Tracking</span>
+              <span>Orders</span>
+            </button>
+
+            <button
+              onClick={() => handleNav('help')}
+              className={`flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+                currentPage === 'help'
+                  ? 'bg-[#EAF8F2] text-[#056B4E] font-bold'
+                  : 'text-slate-600 hover:text-[#056B4E] hover:bg-slate-50'
+              }`}
+            >
+              <CircleHelp className="w-3.5 h-3.5" />
+              <span>How it works</span>
             </button>
 
             <button
@@ -397,13 +391,10 @@ export const Header: React.FC = () => {
                   document.getElementById('popular-section')?.scrollIntoView({ behavior: 'smooth' });
                 }, 100);
               }}
-              className="flex items-center space-x-1 px-3 py-1 rounded-md shrink-0 text-white/90 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="ml-auto hidden lg:flex items-center space-x-1 px-2 py-2 rounded-lg shrink-0 text-[11px] text-slate-400 hover:text-[#056B4E] hover:bg-slate-50 cursor-pointer"
             >
               <Flame className="w-3.5 h-3.5 text-amber-300" />
               <span>Hot Deals</span>
-              <span className="bg-[#EF4444] text-white text-[9px] font-extrabold px-1 rounded-full">
-                Hot
-              </span>
             </button>
 
           </div>
@@ -492,6 +483,21 @@ export const Header: React.FC = () => {
                   <span>Orders & Rider Tracking</span>
                 </div>
                 <ChevronRight className={`w-4 h-4 ${currentPage === 'orders' ? 'text-white' : 'text-gray-300'}`} />
+              </button>
+
+              <button
+                onClick={() => handleNav('help')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                  currentPage === 'help' ? 'bg-[#056B4E] text-white shadow-xs' : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${currentPage === 'help' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                    <CircleHelp className="w-3.5 h-3.5" />
+                  </div>
+                  <span>How Kora works & Help</span>
+                </div>
+                <ChevronRight className={`w-4 h-4 ${currentPage === 'help' ? 'text-white' : 'text-gray-300'}`} />
               </button>
             </div>
             

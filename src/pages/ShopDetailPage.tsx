@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { ShopImage } from '../components/ShopImage';
 import { 
   Star, 
   MapPin, 
@@ -28,7 +29,8 @@ export const ShopDetailPage: React.FC = () => {
   const [userRating, setUserRating] = useState(0);
   const [showMobileFilter, setShowMobileFilter] = useState(false);
 
-  const shop = shops.find((s) => s.id === selectedShopId) || shops[0];
+  const publicShops = shops.filter((entry) => entry.status === 'Active' && entry.isVerified);
+  const shop = publicShops.find((entry) => entry.id === selectedShopId) || publicShops[0];
 
   if (!shop) {
     return (
@@ -50,7 +52,7 @@ export const ShopDetailPage: React.FC = () => {
     );
   }
 
-  const shopProducts = products.filter((p) => p.shopId === shop.id);
+  const shopProducts = products.filter((p) => p.shopId === shop.id && p.status === 'Enabled');
 
   const categories = ['All', 'Vegetables', 'Fruits', 'Grains', 'Pantry', 'Electronics', 'Fashion', 'Home'];
 
@@ -90,11 +92,7 @@ export const ShopDetailPage: React.FC = () => {
           <div className="flex items-center space-x-3.5 sm:space-x-5">
             {/* Store Image / Logo */}
             <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-white/60 shadow-lg shrink-0 bg-white">
-              <img
-                src={shop.image}
-                alt={shop.name}
-                className="w-full h-full object-cover"
-              />
+              <ShopImage src={shop.image} name={shop.name} className="w-full h-full object-cover" />
             </div>
 
             <div className="space-y-1">
@@ -264,6 +262,37 @@ export const ShopDetailPage: React.FC = () => {
             </h2>
           </div>
 
+          {filteredProducts.length === 0 ? (
+            <div className="rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-xs sm:p-10">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-[#056B4E]">
+                <ShoppingCart className="h-6 w-6" />
+              </div>
+              <h3 className="mt-3 text-sm font-bold text-gray-900">
+                {shopProducts.length === 0 ? 'This shop has no products listed yet' : 'No products match these filters'}
+              </h3>
+              <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-gray-500">
+                {shopProducts.length === 0
+                  ? 'Check back later, or browse other verified shops in the marketplace.'
+                  : 'Try another search or clear your filters to see the products in this shop.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (shopProducts.length === 0) {
+                    setCurrentPage('shops');
+                    return;
+                  }
+                  setSearchProduct('');
+                  setSelectedCategory('All');
+                  setMinPrice('');
+                  setMaxPrice('');
+                }}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#03523B]"
+              >
+                {shopProducts.length === 0 ? 'Browse verified shops' : 'Clear product filters'}
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
             {filteredProducts.map((product) => (
               <div
@@ -274,7 +303,7 @@ export const ShopDetailPage: React.FC = () => {
                   {/* Photo Container */}
                   <div className="relative w-full h-32 sm:h-40 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-50 flex items-center justify-center p-2 mb-2 sm:mb-3">
                     <img
-                      src={product.image}
+                      src={product.image || undefined}
                       alt={product.name}
                       className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                     />
@@ -311,6 +340,7 @@ export const ShopDetailPage: React.FC = () => {
               </div>
             ))}
           </div>
+          )}
         </div>
 
       </div>

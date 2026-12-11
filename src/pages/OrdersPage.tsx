@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { ShopImage } from '../components/ShopImage';
 import { 
   Phone, 
   CheckCircle2, 
@@ -29,6 +30,7 @@ export const OrdersPage: React.FC = () => {
   const { 
     orders, 
     shops, 
+    setCurrentPage,
     setUploadPaymentProofModalOrder, 
     setIsCartOpen, 
     showToast, 
@@ -189,13 +191,17 @@ export const OrdersPage: React.FC = () => {
   };
 
   // Confirm delivery completion & release rider fee
-  const handleConfirmCompletion = () => {
+  const handleConfirmCompletion = async () => {
     if (!orderToComplete) return;
     const finalReview = complimentTag ? `${complimentTag}: ${ratingComment}`.trim() : ratingComment;
-    if (orderToComplete.status === 'Delivered') {
-      rateRider(orderToComplete.id, selectedRating, finalReview);
-    } else {
-      completeOrderByCustomer(orderToComplete.id, selectedRating, finalReview);
+    try {
+      if (orderToComplete.status === 'Delivered') {
+        await rateRider(orderToComplete.id, selectedRating, finalReview);
+      } else {
+        await completeOrderByCustomer(orderToComplete.id, selectedRating, finalReview);
+      }
+    } catch {
+      return;
     }
     setOrderToComplete(null);
     setSelectedRating(5);
@@ -337,8 +343,8 @@ export const OrdersPage: React.FC = () => {
                         All your previous orders have been completed. Browse our Rwandan verified shops to place a fresh order!
                       </p>
                       <button
-                        onClick={() => setActiveTab('cart')}
-                        className="mt-2 px-5 py-2.5 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-2xl text-xs transition-all shadow-xs cursor-pointer inline-flex items-center space-x-1.5"
+                        onClick={() => setCurrentPage('shops')}
+                        className="mt-2 px-5 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-xs cursor-pointer inline-flex items-center space-x-1.5"
                       >
                         <ShoppingBag className="w-3.5 h-3.5" />
                         <span>Explore Marketplace</span>
@@ -361,13 +367,11 @@ export const OrdersPage: React.FC = () => {
                           {/* Order Header Info */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
                             <div className="flex items-center space-x-3">
-                              {shopInfo?.image && (
-                                <img
-                                  src={shopInfo.image}
-                                  alt={order.shopName}
-                                  className="w-11 h-11 rounded-2xl object-cover ring-2 ring-[#00A896]/20 shrink-0"
-                                />
-                              )}
+                              <ShopImage
+                                src={shopInfo?.image}
+                                name={order.shopName}
+                                className="w-11 h-11 rounded-2xl object-cover ring-2 ring-[#00A896]/20 shrink-0"
+                              />
                               <div>
                                 <div className="flex items-center space-x-2">
                                   <h2 className="text-base sm:text-lg font-bold text-[#13221C]">
@@ -670,8 +674,14 @@ export const OrdersPage: React.FC = () => {
               {ordersSubTab === 'history' && (
                 <div className="space-y-3">
                   {historyOrders.length === 0 ? (
-                    <div className="bg-white rounded-3xl p-8 text-center border border-gray-100 text-xs text-gray-500">
-                      No completed or cancelled orders in your past history yet.
+                    <div className="bg-white rounded-3xl p-8 text-center border border-gray-100 text-xs text-gray-500 space-y-3">
+                      <p>No completed or cancelled orders in your past history yet.</p>
+                      <button
+                        onClick={() => setCurrentPage('shops')}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#03523B]"
+                      >
+                        Browse shops <ShoppingBag className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   ) : (
                     historyOrders.map((ord) => (

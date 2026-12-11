@@ -32,6 +32,7 @@ import {
 import type { Product, Order } from '../types';
 import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
 import { getSignedProofUrl } from '../lib/supabase';
+import { ShopImage } from '../components/ShopImage';
 
 export const SellerDashboard: React.FC = () => {
   const { 
@@ -148,7 +149,7 @@ export const SellerDashboard: React.FC = () => {
   const [previewProofModalUrl, setPreviewProofModalUrl] = useState<string | null>(null);
 
   // Settings State
-  const [settingsBannerImage, setSettingsBannerImage] = useState(currentShop?.bannerImage || currentShop?.image || '');
+  const [settingsBannerImage, setSettingsBannerImage] = useState(currentShop?.bannerImage || '');
   const [settingsLogoImage, setSettingsLogoImage] = useState(currentShop?.image || '');
   const [settingsOpenTime, setSettingsOpenTime] = useState(currentShop?.openTime || '07:00');
   const [settingsCloseTime, setSettingsCloseTime] = useState(currentShop?.closeTime || '21:00');
@@ -157,6 +158,31 @@ export const SellerDashboard: React.FC = () => {
   const [settingsMomoName, setSettingsMomoName] = useState(currentShop?.momoName || '');
   const [settingsMomoPhone, setSettingsMomoPhone] = useState(currentShop?.momoPhone || '');
   const [settingsTagline, setSettingsTagline] = useState(currentShop?.tagline || '');
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+  useEffect(() => {
+    if (!currentShop) return;
+    setSettingsBannerImage(currentShop.bannerImage || '');
+    setSettingsLogoImage(currentShop.image || '');
+    setSettingsOpenTime(currentShop.openTime || '07:00');
+    setSettingsCloseTime(currentShop.closeTime || '21:00');
+    setSettingsIsOpen(currentShop.isOpen ?? true);
+    setSettingsMomoCode(currentShop.momoCode || '');
+    setSettingsMomoName(currentShop.momoName || '');
+    setSettingsMomoPhone(currentShop.momoPhone || '');
+    setSettingsTagline(currentShop.tagline || '');
+  }, [
+    currentShop?.id,
+    currentShop?.image,
+    currentShop?.bannerImage,
+    currentShop?.openTime,
+    currentShop?.closeTime,
+    currentShop?.isOpen,
+    currentShop?.momoCode,
+    currentShop?.momoName,
+    currentShop?.momoPhone,
+    currentShop?.tagline
+  ]);
 
   // Filter products for Fresh Market
   const sellerProducts = products.filter((product) => product.shopId === currentShop?.id);
@@ -251,21 +277,28 @@ export const SellerDashboard: React.FC = () => {
   };
 
   // Handle Save Shop Settings
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentShop) return;
-    updateShopSettings(currentShop.id, {
-      bannerImage: settingsBannerImage,
-      image: settingsLogoImage,
-      openTime: settingsOpenTime,
-      closeTime: settingsCloseTime,
-      openHours: `${settingsOpenTime} - ${settingsCloseTime}`,
-      isOpen: settingsIsOpen,
-      momoCode: settingsMomoCode,
-      momoName: settingsMomoName,
-      momoPhone: settingsMomoPhone,
-      tagline: settingsTagline
-    });
+    setIsSavingSettings(true);
+    try {
+      await updateShopSettings(currentShop.id, {
+        bannerImage: settingsBannerImage,
+        image: settingsLogoImage,
+        openTime: settingsOpenTime,
+        closeTime: settingsCloseTime,
+        openHours: `${settingsOpenTime} - ${settingsCloseTime}`,
+        isOpen: settingsIsOpen,
+        momoCode: settingsMomoCode,
+        momoName: settingsMomoName,
+        momoPhone: settingsMomoPhone,
+        tagline: settingsTagline
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? `Unable to save shop settings: ${error.message}` : 'Unable to save shop settings.', 'error');
+    } finally {
+      setIsSavingSettings(false);
+    }
   };
 
   // Filter products in table
@@ -322,9 +355,9 @@ export const SellerDashboard: React.FC = () => {
             </button>
 
             <div className="flex items-center space-x-2.5">
-              <img
+              <ShopImage
                 src={currentShop.image}
-                alt={currentShop.name}
+                name={currentShop.name}
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover ring-2 ring-[#056B4E]/20 shadow-xs shrink-0"
               />
               <div>
@@ -937,7 +970,7 @@ export const SellerDashboard: React.FC = () => {
                             <td className="py-3 px-3 sm:px-4">
                               <div className="flex items-center space-x-2.5 sm:space-x-3">
                                 <img
-                                  src={prod.image}
+                                  src={prod.image || undefined}
                                   alt={prod.name}
                                   className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-contain bg-gray-50 border border-gray-100 shrink-0"
                                 />
@@ -1328,7 +1361,7 @@ export const SellerDashboard: React.FC = () => {
                         className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
                       />
                       <div className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
-                        <img src={settingsBannerImage} alt="Shop Banner Preview" className="w-full h-full object-cover" />
+                        <ShopImage src={settingsBannerImage} name={`${currentShop?.name || 'Shop'} banner`} className="w-full h-full object-cover" />
                       </div>
                     </div>
 
@@ -1378,7 +1411,7 @@ export const SellerDashboard: React.FC = () => {
                         className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
                       />
                       <div className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200 flex items-center justify-center">
-                        <img src={settingsLogoImage} alt="Shop Logo Preview" className="h-full w-24 sm:w-28 object-cover rounded-xl" />
+                        <ShopImage src={settingsLogoImage} name={`${currentShop?.name || 'Shop'} logo`} className="h-full w-24 rounded-xl object-cover sm:w-28" />
                       </div>
                     </div>
                   </div>
@@ -1502,10 +1535,11 @@ export const SellerDashboard: React.FC = () => {
                 <div className="pt-3 border-t border-gray-100 flex justify-end">
                   <button
                     type="submit"
-                    className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3 px-6 rounded-2xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95"
+                    disabled={isSavingSettings}
+                    className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3 px-6 rounded-2xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95 disabled:cursor-wait disabled:opacity-60"
                   >
                     <Save className="w-4 h-4" />
-                    <span>Save Shop Settings & MoMo Code</span>
+                    <span>{isSavingSettings ? 'Saving...' : 'Save Shop Settings & MoMo Code'}</span>
                   </button>
                 </div>
 
@@ -1763,7 +1797,7 @@ export const SellerDashboard: React.FC = () => {
                     className="flex-1 px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
                   />
                   <img
-                    src={prodImage}
+                    src={prodImage || undefined}
                     alt="Preview"
                     className="w-9 h-9 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0"
                     onError={(e) => {
@@ -1900,7 +1934,7 @@ export const SellerDashboard: React.FC = () => {
                 {selectedOrderDetails.items.map((item, idx) => (
                   <div key={idx} className="p-2.5 flex items-center justify-between">
                     <div className="flex items-center space-x-2">
-                      <img src={item.product.image} alt={item.product.name} className="w-8 h-8 rounded-lg object-contain bg-gray-50" />
+                      <img src={item.product.image || undefined} alt={item.product.name} className="w-8 h-8 rounded-lg object-contain bg-gray-50" />
                       <div>
                         <div className="font-bold text-gray-800">{item.product.name}</div>
                         <div className="text-[10px] text-gray-400">{item.product.unit || '1 unit'} · {item.quantity} qty</div>

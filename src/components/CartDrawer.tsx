@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, Bike, ShieldCheck, MapPin, Phone, User } from 'lucide-react';
+import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, Bike, ShieldCheck, MapPin, Phone, User, Navigation } from 'lucide-react';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -17,7 +17,8 @@ export const CartDrawer: React.FC = () => {
     checkoutCart,
     openLoginModal,
     showToast,
-    shops
+    shops,
+    setCurrentPage
   } = useMarketplace();
 
   const [isCheckingOut, setIsCheckingOut] = useState(false);
@@ -25,6 +26,33 @@ export const CartDrawer: React.FC = () => {
   const [customerPhone, setCustomerPhone] = useState(currentUser?.phone || '');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+
+  const detectDeliveryLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Location is not supported by this browser. Open checkout on a phone with GPS.');
+      return;
+    }
+    setLocating(true);
+    setLocationError('');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setGpsCoords({ lat: coords.latitude, lng: coords.longitude });
+        setLocating(false);
+      },
+      (error) => {
+        setLocating(false);
+        setLocationError(error.code === error.PERMISSION_DENIED
+          ? 'Location permission is blocked. Allow location for this site in browser settings, then try again.'
+          : error.code === error.POSITION_UNAVAILABLE
+            ? 'Your phone could not get a GPS fix. Turn on Location and try again.'
+            : 'Location timed out. Move somewhere with a clearer GPS signal and try again.');
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+  };
 
   useEffect(() => {
     if (currentUser) {
@@ -42,7 +70,11 @@ export const CartDrawer: React.FC = () => {
       showToast('Please sign in or create an account to place an order.', 'info');
       return;
     }
-    await checkoutCart(customerName, customerPhone, deliveryAddress, deliveryNotes);
+    if (!gpsCoords) {
+      setLocationError('Get your current GPS location before placing the order so the rider can navigate to you.');
+      return;
+    }
+    await checkoutCart(customerName, customerPhone, deliveryAddress, deliveryNotes, gpsCoords);
     setIsCheckingOut(false);
   };
 
@@ -87,8 +119,18 @@ export const CartDrawer: React.FC = () => {
               </div>
               <h3 className="text-sm font-bold text-gray-800">Your cart is empty</h3>
               <p className="text-xs text-gray-500 mt-1 max-w-xs mx-auto">
-                Explore local Kigali shops and add fresh groceries, fashion, or electronics.
+                Explore local shops to find products, then add your picks here to continue.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCartOpen(false);
+                  setCurrentPage('shops');
+                }}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#03523B]"
+              >
+                Browse shops <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           ) : !isCheckingOut ? (
             /* Cart Item List */
@@ -112,7 +154,7 @@ export const CartDrawer: React.FC = () => {
                   <div className="flex items-center space-x-3">
                     <div className="w-12 h-12 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center p-1 shrink-0">
                       <img 
-                        src={item.product.image} 
+                        src={item.product.image || undefined} 
                         alt={item.product.name} 
                         className="w-full h-full object-contain"
                       />
@@ -164,7 +206,7 @@ export const CartDrawer: React.FC = () => {
                   <span>Motorcycle Express Delivery</span>
                 </div>
                 <p className="text-gray-600 text-[11px] pl-6">
-                  Direct dispatch from shop shelf to your gate in Kigali. Estimated 25-35 mins.
+                  Your order is sent from the shop to your delivery address. Follow updates from the Orders page.
                 </p>
               </div>
             </div>
@@ -223,6 +265,11 @@ export const CartDrawer: React.FC = () => {
                   <MapPin className="w-3.5 h-3.5 text-gray-400" />
                   <span>Delivery Address / Sector</span>
                 </label>
+                <button type="button" onClick={detectDeliveryLocation} disabled={locating} className="w-full mb-2 px-3.5 py-2.5 bg-[#EAF8F2] border border-[#056B4E]/20 rounded-xl text-xs font-semibold text-[#056B4E] flex items-center justify-center gap-2 disabled:opacity-60">
+                  <Navigation className="w-3.5 h-3.5" />
+                  {locating ? 'Getting GPS location...' : gpsCoords ? 'GPS location ready' : 'Use my current GPS location'}
+                </button>
+                {locationError ? <p role="alert" className="text-[11px] text-red-600 mb-2">{locationError}</p> : null}
                 <input
                   type="text"
                   required
@@ -266,6 +313,12 @@ export const CartDrawer: React.FC = () => {
                 <span className="text-[#00A896]">{cartGrandTotal.toLocaleString()} RWF</span>
               </div>
             </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-emerald-900/10 bg-white px-3 py-2.5 text-xs">
+              <span className="flex items-center gap-2 text-gray-600"><ShieldCheck className="h-4 w-4 text-[#056B4E]" />Payment method</span>
+              <span className="font-bold text-gray-800">MTN Mobile Money</span>
+            </div>
+            <p className="-mt-1 text-[10px] leading-4 text-gray-500">Pay the shop using its MTN MoMo merchant code at checkout.</p>
 
             {!isCheckingOut ? (
               <button
