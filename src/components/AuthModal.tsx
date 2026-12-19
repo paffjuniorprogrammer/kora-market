@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Lock, Mail, Phone, User, X } from 'lucide-react';
 
@@ -26,6 +26,15 @@ export const AuthModal: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const resetLoadingOnPageRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) setIsSubmitting(false);
+    };
+
+    window.addEventListener('pageshow', resetLoadingOnPageRestore);
+    return () => window.removeEventListener('pageshow', resetLoadingOnPageRestore);
+  }, []);
 
   if (!isAuthModalOpen) return null;
 

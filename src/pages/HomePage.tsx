@@ -101,18 +101,6 @@ export const HomePage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Crisp commerce badges */}
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-semibold text-gray-700">
-                <div className="flex items-center space-x-1.5 bg-white/70 px-2.5 py-1 rounded-full border border-gray-100">
-                  <Bike className="w-3.5 h-3.5 text-[#00A896]" />
-                  <span>Express Motorbike Dispatch</span>
-                </div>
-                <div className="flex items-center space-x-1.5 bg-white/70 px-2.5 py-1 rounded-full border border-gray-100">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#00A896]" />
-                  <span>Verified Rwandan Stores</span>
-                </div>
-              </div>
-
               {/* Action Buttons for Becoming a Rider or Shop Partner */}
               <div className="pt-2 sm:pt-3 flex flex-wrap items-center gap-2.5 sm:gap-3 border-t border-emerald-900/10 mt-3">
                 <span className="w-full text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Join the Kora community</span>

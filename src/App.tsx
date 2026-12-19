@@ -17,7 +17,7 @@ import { HelpPage } from './pages/HelpPage';
 import { CheckCircle2, Info, AlertCircle } from 'lucide-react';
 
 const MarketplaceApp: React.FC = () => {
-  const { currentPage, toasts, backendStatus } = useMarketplace();
+  const { currentPage, toasts } = useMarketplace();
 
   const isSellerPortal = currentPage === 'seller';
   const isAdminPortal = currentPage === 'admin';
@@ -28,25 +28,6 @@ const MarketplaceApp: React.FC = () => {
       
       {/* Main Client Navigation Header (visible on client pages) */}
       {isClientInterface && <Header />}
-
-      {backendStatus !== 'ready' && (
-        <div
-          role="status"
-          className={`px-4 py-2 text-center text-xs font-semibold ${
-            backendStatus === 'error'
-              ? 'bg-rose-100 text-rose-800'
-              : backendStatus === 'not-configured'
-                ? 'bg-amber-100 text-amber-900'
-                : 'bg-sky-100 text-sky-900'
-          }`}
-        >
-          {backendStatus === 'error'
-            ? 'Could not connect to marketplace data. Check the Supabase migrations and project configuration.'
-            : backendStatus === 'not-configured'
-              ? 'Supabase is not configured. Demo data is shown; authentication and applications are unavailable.'
-              : 'Connecting to the Kora Market database...'}
-        </div>
-      )}
 
       {/* Main Content Area */}
       <main className="flex-1 w-full">

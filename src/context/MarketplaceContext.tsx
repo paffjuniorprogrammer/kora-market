@@ -266,8 +266,19 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setAuthTargetRole(null);
   };
 
+  const getAuthenticatedSession = async (expectedUserId?: string) => {
+    const { data: { session }, error } = await getSupabaseClient().auth.getSession();
+    if (error) throw error;
+    if (!session || (expectedUserId && session.user.id !== expectedUserId)) return null;
+    return session;
+  };
+
   const loadAccount = async (authUser: SupabaseAuthUser) => {
     const client = getSupabaseClient();
+    if (!await getAuthenticatedSession(authUser.id)) {
+      throw new Error('Your sign-in session is no longer active. Please sign in again.');
+    }
+
     if (!authUser.email_confirmed_at) {
       await client.auth.signOut();
       throw new Error('Verify your email address before using Kora Market.');
@@ -297,10 +308,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         .maybeSingle()
     ]);
 
-    if (profileResult.error) throw profileResult.error;
-    if (roleResult.error) throw roleResult.error;
-    if (shopResult.error) throw shopResult.error;
-    if (riderApplicationResult.error) throw riderApplicationResult.error;
+    const accountDataError =
+      profileResult.error || roleResult.error || shopResult.error || riderApplicationResult.error;
+    if (accountDataError) {
+      console.error('Unable to load account data from Supabase:', accountDataError);
+      throw new Error('Unable to load your account. Please try again shortly.');
+    }
 
     const profile = profileResult.data as {
       full_name: string | null;
@@ -399,20 +412,16 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       await loadOrders(account.user);
     } catch (error) {
       setBackendStatus('error');
-      showToast(
-        `Signed in, but marketplace data could not be loaded: ${error instanceof Error ? error.message : 'Please try refreshing.'}`,
-        'error'
-      );
+      console.error('Marketplace data could not be loaded after sign-in:', error);
+      showToast('You are signed in, but marketplace data is temporarily unavailable. Please try again shortly.', 'error');
     }
 
     if (account.user.role === 'admin') {
       try {
         await loadRiderApplications();
       } catch (error) {
-        showToast(
-          `Admin dashboard opened, but applications could not be loaded: ${error instanceof Error ? error.message : 'Please refresh requests.'}`,
-          'error'
-        );
+        console.error('Admin applications could not be loaded:', error);
+        showToast('The admin dashboard opened, but some requests could not be loaded. Please try again.', 'error');
       }
     }
     return account;
@@ -732,6 +741,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const loadMarketplaceCatalog = async (viewer: User | null = currentUser) => {
     const client = getSupabaseClient();
+    if ((viewer?.role === 'seller' || viewer?.role === 'admin') && !await getAuthenticatedSession(viewer.id)) {
+      throw new Error('Your sign-in session is no longer active. Please sign in again.');
+    }
+
     const [shopResult, productResult, costResult, payoutResult] = await Promise.all([
       client
         .from('shops')
@@ -904,6 +917,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     try {
       const client = getSupabaseClient();
+      if (!await getAuthenticatedSession(viewer.id)) {
+        setOrders([]);
+        return;
+      }
+
       let query = client
         .from('orders')
         .select(`
@@ -1174,12 +1192,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     void loadMarketplaceCatalog().catch((error: unknown) => {
       setBackendStatus('error');
-      showToast(
-        error instanceof Error
-          ? `Unable to load marketplace data. Confirm all Supabase migrations are applied: ${error.message}`
-          : 'Unable to load marketplace data. Confirm all Supabase migrations are applied.',
-        'error'
-      );
+      console.error('Unable to load marketplace data:', error);
+      showToast('Marketplace data is temporarily unavailable. Please try again shortly.', 'error');
     });
 
     let active = true;
@@ -1215,17 +1229,24 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         } catch (error) {
           if (!active) return;
           setBackendStatus('error');
-          showToast(
-            `Signed in, but some dashboard data could not be loaded: ${error instanceof Error ? error.message : 'Please refresh and try again.'}`,
-            'error'
-          );
+          console.error('Signed-in marketplace data could not be loaded:', error);
+          showToast('You are signed in, but some marketplace data is unavailable. Please try again shortly.', 'error');
         }
       } catch (error) {
         if (!active) return;
         setAuthLoading(false);
         setBackendStatus('error');
+        console.error('Unable to load the signed-in account:', error);
+        const safeAccountMessages = [
+          'Verify your email address before using Kora Market.',
+          'Your account has no active role. Please contact support.',
+          'Approved riders must sign in using the Kora Rider mobile app.',
+          'Your sign-in session is no longer active. Please sign in again.'
+        ];
         showToast(
-          error instanceof Error ? error.message : 'Unable to load your account.',
+          error instanceof Error && safeAccountMessages.includes(error.message)
+            ? error.message
+            : 'Unable to load your account. Please try again shortly.',
           'error'
         );
       }
@@ -1747,6 +1768,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (!Number.isSafeInteger(stock) || Number(stock) < 0) {
       throw new Error('Stock must be a whole number greater than or equal to zero.');
     }
+    if (!currentUser || !await getAuthenticatedSession(currentUser.id)) {
+      throw new Error('Your sign-in session is no longer active. Please sign in again.');
+    }
+
     const discount = normalizeProductDiscount(productData.discount);
     const image = await prepareProductImage(shopId, productData.image);
     const client = getSupabaseClient();
