@@ -205,12 +205,15 @@ function RiderApp() {
     );
     if (merged.length) {
       const shopIds = [...new Set(merged.map((o: any) => o.shop_id))];
-      const { data: shops, error: shopError } = await supabase.from('shops').select('id,name,phone').in('id', shopIds);
+      const { data: shops, error: shopError } = await supabase.from('shops').select('id,name,phone,street,cell,sector,district,province,landmark').in('id', shopIds);
       if (shopError) throw shopError;
       setOrders(
         merged.map((order: any) => {
           const shop = (shops || []).find((value: any) => value.id === order.shop_id);
-          return { ...order, shop_name: shop?.name || 'Shop', shop_phone: shop?.phone || '' };
+          const shopAddress = [shop?.street, shop?.landmark, shop?.cell, shop?.sector, shop?.district, shop?.province]
+            .filter((part) => typeof part === 'string' && part.trim())
+            .join(', ');
+          return { ...order, shop_name: shop?.name || 'Shop', shop_phone: shop?.phone || '', shop_address: shopAddress };
         })
       );
     } else {
@@ -749,6 +752,7 @@ function RiderApp() {
                       <View style={styles.stopCopy}>
                         <Text style={styles.detailLabel}>PICKUP</Text>
                         <Text style={styles.detailText}>{item.shop_name}</Text>
+                        {item.shop_address ? <Text style={styles.detailSub}>{item.shop_address}</Text> : null}
                         <Text style={styles.detailSub}>{item.shop_phone || 'Shop phone unavailable'}</Text>
                       </View>
                       {item.shop_phone ? (
@@ -867,6 +871,7 @@ function RiderApp() {
                 {countdown ? <Text style={styles.offerCountdown}>Please respond within {countdown}</Text> : null}
                 <View style={styles.offerFacts}>
                   <Text style={styles.offerFactLabel}>PICKUP</Text><Text style={styles.offerFactValue}>{offer.shop_name}</Text>
+                  {offer.shop_address ? <Text style={styles.offerFactSub}>{offer.shop_address}</Text> : null}
                   <Text style={styles.offerFactSub}>{offer.shop_phone || 'Shop phone unavailable'}</Text>
                   <Text style={styles.offerFactLabel}>CUSTOMER</Text><Text style={styles.offerFactValue}>{offer.customer_name}</Text>
                   <Text style={styles.offerFactSub}>{offer.delivery_address}</Text>

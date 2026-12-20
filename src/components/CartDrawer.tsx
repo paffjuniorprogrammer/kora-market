@@ -27,14 +27,13 @@ export const CartDrawer: React.FC = () => {
   const [customerName, setCustomerName] = useState(currentUser?.name || '');
   const [customerPhone, setCustomerPhone] = useState(currentUser?.phone || '');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [deliveryNotes, setDeliveryNotes] = useState('');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
 
   const detectDeliveryLocation = () => {
     if (!navigator.geolocation) {
-      setLocationError('Location is not supported by this browser. Open checkout on a phone with GPS.');
+      setLocationError('Location is unavailable. You can still enter your address.');
       return;
     }
     setLocating(true);
@@ -47,10 +46,10 @@ export const CartDrawer: React.FC = () => {
       (error) => {
         setLocating(false);
         setLocationError(error.code === error.PERMISSION_DENIED
-        ? 'Location access is off. You can enter the delivery address below and place the order without GPS.'
+        ? 'Location is unavailable. Enter your delivery address to continue.'
           : error.code === error.POSITION_UNAVAILABLE
-            ? 'We could not get a GPS fix. Enter the delivery address below, or retry GPS.'
-            : 'GPS took too long. Enter the delivery address below, or retry GPS.');
+            ? 'Location is unavailable. Enter your delivery address to continue.'
+            : 'Location took too long. Enter your delivery address to continue.');
       },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
     );
@@ -82,7 +81,11 @@ export const CartDrawer: React.FC = () => {
       setLocationError('Add a phone number to your profile so the rider can contact you.');
       return;
     }
-    await checkoutCart(customerName, customerPhone, deliveryAddress, deliveryNotes, gpsCoords || undefined);
+    if (!gpsCoords && deliveryAddress.trim().length < 3) {
+      setLocationError('Enter a delivery address or use your current location.');
+      return;
+    }
+    await checkoutCart(customerName, customerPhone, deliveryAddress, '', gpsCoords || undefined);
     setIsCheckingOut(false);
   };
 
@@ -278,36 +281,24 @@ export const CartDrawer: React.FC = () => {
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center space-x-1.5">
                   <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                  <span>Delivery address or location note</span>
+                  <span>{gpsCoords ? 'Delivery address (optional)' : 'Delivery address'}</span>
                 </label>
                 <button type="button" onClick={detectDeliveryLocation} disabled={locating} className="w-full mb-2 px-3.5 py-2.5 bg-[#EAF8F2] border border-[#056B4E]/20 rounded-xl text-xs font-semibold text-[#056B4E] flex items-center justify-center gap-2 disabled:opacity-60">
                   <Navigation className="w-3.5 h-3.5" />
                   {locating ? 'Getting GPS location...' : gpsCoords ? 'GPS location ready' : 'Use my current GPS location'}
                 </button>
                 {locationError ? <p role="alert" className="text-[11px] text-red-600 mb-2">{locationError}</p> : null}
-                {!gpsCoords && !locationError && <p className="mb-2 text-[11px] text-gray-500">GPS helps the rider find you. You can continue with the address even if location is unavailable.</p>}
+                {gpsCoords && <p className="mb-2 text-[11px] text-gray-500">Your location is ready. Add an address only if it helps the rider find you.</p>}
                 <input
                   type="text"
-                  required
+                  required={!gpsCoords}
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="Street, building, neighborhood, district"
+                  placeholder="Street, building, neighborhood or district"
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Delivery Landmark / Note for Rider
-                </label>
-                <textarea
-                  rows={2}
-                  value={deliveryNotes}
-                  onChange={(e) => setDeliveryNotes(e.target.value)}
-                  placeholder="e.g. Near the main road, yellow gate"
-                  className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white"
-                />
-              </div>
             </form>
           )}
         </div>

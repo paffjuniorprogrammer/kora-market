@@ -210,10 +210,12 @@ export interface Order {
   deliveryFee: number;
   totalPrice: number;
   placedTime: string;
+  createdAt: string;
   status: OrderStatus;
   paymentStatus: 'Not paid' | 'Pending verification' | 'Paid' | 'Refunded';
   paymentProofUrl?: string;
   rider?: Rider;
+  assignedRider?: { id: string; name: string; phone: string; motorcyclePlate: string };
   riderRating?: number;
   riderReview?: string;
   completedByCustomer?: boolean;

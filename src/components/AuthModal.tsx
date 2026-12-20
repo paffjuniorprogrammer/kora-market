@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Lock, Mail, Phone, User, X } from 'lucide-react';
 
-type AuthMode = 'login' | 'register';
+type AuthMode = 'login' | 'register' | 'verify-signup' | 'forgot-password' | 'awaiting-recovery-link' | 'reset-password-link';
 
 const inputClassName =
   'w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#056B4E] focus:bg-white';
@@ -13,6 +13,12 @@ export const AuthModal: React.FC = () => {
     closeLoginModal,
     signInWithEmail,
     registerClient,
+    verifySignupOtp,
+    resendSignupOtp,
+    requestPasswordReset,
+    isPasswordRecovery,
+    updatePasswordAfterRecovery,
+    signupVerificationEmail,
     signInWithGoogle,
     openShopApplicationModal,
     showToast
@@ -24,6 +30,7 @@ export const AuthModal: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [otp, setOtp] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -35,6 +42,22 @@ export const AuthModal: React.FC = () => {
     window.addEventListener('pageshow', resetLoadingOnPageRestore);
     return () => window.removeEventListener('pageshow', resetLoadingOnPageRestore);
   }, []);
+
+  useEffect(() => {
+    if (signupVerificationEmail) {
+      setEmail(signupVerificationEmail);
+      setOtp('');
+      setMode('verify-signup');
+    }
+  }, [signupVerificationEmail]);
+
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      setPassword('');
+      setConfirmPassword('');
+      setMode('reset-password-link');
+    }
+  }, [isPasswordRecovery]);
 
   if (!isAuthModalOpen) return null;
 
@@ -54,7 +77,38 @@ export const AuthModal: React.FC = () => {
           throw new Error('Accept the Terms of Service and Privacy Policy to continue.');
         }
         const signedIn = await registerClient(name, email, phone, password);
-        if (!signedIn) setMode('login');
+        if (!signedIn) {
+          setOtp('');
+          setMode('verify-signup');
+        }
+        return;
+      }
+
+      if (mode === 'verify-signup') {
+        await verifySignupOtp(email, otp);
+        return;
+      }
+
+      if (mode === 'forgot-password') {
+        await requestPasswordReset(email);
+        setOtp('');
+        setMode('awaiting-recovery-link');
+        return;
+      }
+
+      if (mode === 'awaiting-recovery-link') {
+        await requestPasswordReset(email);
+        return;
+      }
+
+      if (mode === 'reset-password-link') {
+        if (password.length < 8) throw new Error('Use a password with at least 8 characters.');
+        if (password !== confirmPassword) throw new Error('The passwords do not match.');
+        await updatePasswordAfterRecovery(password);
+        setPassword('');
+        setConfirmPassword('');
+        setOtp('');
+        setMode('login');
         return;
       }
 
@@ -80,6 +134,7 @@ export const AuthModal: React.FC = () => {
     setMode(nextMode);
     setPassword('');
     setConfirmPassword('');
+    setOtp('');
   };
 
   return (
@@ -100,16 +155,24 @@ export const AuthModal: React.FC = () => {
         <div className="mb-6 pr-8">
           <p className="text-xs font-bold uppercase tracking-wider text-[#056B4E]">Kora Market</p>
           <h1 id="auth-title" className="mt-1 text-2xl font-bold text-gray-900">
-            {mode === 'login' ? 'Welcome back' : 'Create your account'}
+            {mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : mode === 'verify-signup' ? 'Verify your email' : mode === 'forgot-password' || mode === 'awaiting-recovery-link' ? 'Reset your password' : 'Choose a new password'}
           </h1>
           <p className="mt-1 text-sm text-gray-500">
             {mode === 'login'
               ? 'Sign in with your customer, shop, or administrator account.'
-              : 'Register as a customer. Shop applications are submitted separately for review.'}
+              : mode === 'register'
+                ? 'Register as a customer. Shop applications are submitted separately for review.'
+                : mode === 'verify-signup'
+                  ? `Enter the six-digit code sent to ${email}.`
+                  : mode === 'forgot-password'
+                    ? 'Enter your email and we will send a reset link if an account uses it.'
+                    : mode === 'awaiting-recovery-link'
+                      ? `Check ${email} for a password reset link. Open it to choose a new password.`
+                      : 'Choose a new password for your account.'}
           </p>
         </div>
 
-        <div className="mb-5 grid grid-cols-2 rounded-xl bg-gray-100 p-1 text-sm font-bold">
+        {(mode === 'login' || mode === 'register') && <div className="mb-5 grid grid-cols-2 rounded-xl bg-gray-100 p-1 text-sm font-bold">
           <button
             type="button"
             onClick={() => switchMode('login')}
@@ -124,7 +187,7 @@ export const AuthModal: React.FC = () => {
           >
             Register
           </button>
-        </div>
+        </div>}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'register' && (
@@ -158,7 +221,7 @@ export const AuthModal: React.FC = () => {
             </>
           )}
 
-          <label className="relative block">
+          {(mode === 'login' || mode === 'register' || mode === 'forgot-password') && <label className="relative block">
             <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               autoComplete="email"
@@ -169,9 +232,9 @@ export const AuthModal: React.FC = () => {
               type="email"
               required
             />
-          </label>
+          </label>}
 
-          <label className="relative block">
+          {mode === 'login' && <label className="relative block">
             <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -181,12 +244,33 @@ export const AuthModal: React.FC = () => {
               placeholder="Password"
               type="password"
               required
-              minLength={mode === 'register' ? 8 : undefined}
             />
-          </label>
+          </label>}
 
-          {mode === 'register' && (
+          {mode === 'verify-signup' && <label className="relative block">
+            <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              className={`${inputClassName} pl-10 tracking-[0.35em]`}
+              value={otp}
+              onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="6-digit code"
+              pattern="[0-9]{6}"
+              minLength={6}
+              maxLength={6}
+              required
+            />
+          </label>}
+
+          {(mode === 'register' || mode === 'reset-password-link') && <label className="relative block">
+            <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input autoComplete="new-password" className={`${inputClassName} pl-10`} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === 'reset-password-link' ? 'New password' : 'Password'} type="password" required minLength={8} />
+          </label>}
+
+          {(mode === 'register' || mode === 'reset-password-link') && (
             <>
+              {mode === 'register' && <>
               <label className="relative block">
                 <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                 <input
@@ -200,6 +284,12 @@ export const AuthModal: React.FC = () => {
                   minLength={8}
                 />
               </label>
+              </>}
+              {mode === 'reset-password-link' && <label className="relative block">
+                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input autoComplete="new-password" className={`${inputClassName} pl-10`} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirm new password" type="password" required minLength={8} />
+              </label>}
+              {mode === 'register' && <>
               <label className="flex items-start gap-2 text-xs leading-5 text-gray-600">
                 <input
                   type="checkbox"
@@ -212,6 +302,7 @@ export const AuthModal: React.FC = () => {
                   I agree to the Terms of Service and Privacy Policy.
                 </span>
               </label>
+              </>}
             </>
           )}
 
@@ -222,19 +313,24 @@ export const AuthModal: React.FC = () => {
           >
             {isSubmitting
               ? 'Please wait...'
-              : mode === 'login'
-                ? 'Sign in'
-                : 'Create customer account'}
+              : mode === 'login' ? 'Sign in'
+                : mode === 'register' ? 'Create customer account'
+                  : mode === 'verify-signup' ? 'Verify email'
+                    : mode === 'forgot-password' ? 'Email reset link'
+                      : mode === 'awaiting-recovery-link' ? 'Send another reset link' : 'Save new password'}
           </button>
+          {mode === 'login' && <button type="button" onClick={() => switchMode('forgot-password')} className="w-full text-sm font-semibold text-[#056B4E] hover:underline">Forgot password?</button>}
+          {mode === 'verify-signup' && <button type="button" disabled={isSubmitting} onClick={() => void resendSignupOtp(email).catch((error: unknown) => showToast(error instanceof Error ? error.message : 'Could not resend the code.', 'error'))} className="w-full text-sm font-semibold text-[#056B4E] hover:underline disabled:opacity-50">Resend code</button>}
+          {mode !== 'login' && mode !== 'register' && <button type="button" onClick={() => switchMode('login')} className="w-full text-sm text-gray-500 hover:underline">Back to sign in</button>}
         </form>
 
-        <div className="my-5 flex items-center gap-3 text-xs text-gray-400">
+        {(mode === 'login' || mode === 'register') && <div className="my-5 flex items-center gap-3 text-xs text-gray-400">
           <span className="h-px flex-1 bg-gray-200" />
           <span>or</span>
           <span className="h-px flex-1 bg-gray-200" />
-        </div>
+        </div>}
 
-        <button
+        {(mode === 'login' || mode === 'register') && <button
           type="button"
           disabled={isSubmitting}
           onClick={() => void handleGoogleSignIn()}
@@ -242,9 +338,9 @@ export const AuthModal: React.FC = () => {
         >
           <span aria-hidden="true" className="text-base font-bold text-[#4285F4]">G</span>
           Continue with Google
-        </button>
+        </button>}
 
-        <div className="mt-6 border-t border-gray-100 pt-4 text-center">
+        {(mode === 'login' || mode === 'register') && <div className="mt-6 border-t border-gray-100 pt-4 text-center">
           <p className="text-xs text-gray-500">Want to sell on Kora?</p>
           <button
             type="button"
@@ -256,7 +352,7 @@ export const AuthModal: React.FC = () => {
           >
             Apply to open a shop
           </button>
-        </div>
+        </div>}
       </section>
     </div>
   );

@@ -110,7 +110,8 @@ export const ShopApplicationModal: React.FC = () => {
           }
           const signedIn = await registerClient(applicantFullName, email, phone, accountPassword);
           if (!signedIn) {
-            showToast('Account created. Verify your email, then sign in to submit your shop application. The shop request has not been submitted yet.', 'info');
+            setAccountMode('signin');
+            showToast('Verify the email code in the sign-in window, then return here and submit your shop application.', 'info');
             setIsSubmitting(false);
             return;
           }

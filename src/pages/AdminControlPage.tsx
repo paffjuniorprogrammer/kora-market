@@ -56,6 +56,9 @@ export const AdminControlPage: React.FC = () => {
     deliveryRules, 
     updateDeliveryRules,
     uploadRiderAgreement,
+    uploadRiderAppRelease,
+    orderAlertsEnabled,
+    toggleOrderAlerts,
     orders,
     markOrderPaid,
     rejectPaymentProof,
@@ -209,6 +212,8 @@ export const AdminControlPage: React.FC = () => {
   const [isSavingRules, setIsSavingRules] = useState(false);
   const [riderAgreementFile, setRiderAgreementFile] = useState<File | null>(null);
   const [isUploadingRiderAgreement, setIsUploadingRiderAgreement] = useState(false);
+  const [riderAppFile, setRiderAppFile] = useState<File | null>(null);
+  const [isUploadingRiderApp, setIsUploadingRiderApp] = useState(false);
 
   const hasUnsavedRules = (
     commissionRate !== String(deliveryRules.salesCommissionPercent) ||
@@ -319,6 +324,22 @@ export const AdminControlPage: React.FC = () => {
     }
   };
 
+  const handleUploadRiderApp = async () => {
+    if (!riderAppFile) {
+      showToast('Choose the rider app APK first.', 'error');
+      return;
+    }
+    setIsUploadingRiderApp(true);
+    try {
+      await uploadRiderAppRelease(riderAppFile);
+      setRiderAppFile(null);
+    } catch (error) {
+      showToast(`Unable to publish rider app: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error');
+    } finally {
+      setIsUploadingRiderApp(false);
+    }
+  };
+
   // Handle Create Staff Member
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,6 +431,16 @@ export const AdminControlPage: React.FC = () => {
             </div>
 
             <span className="hidden h-5 w-px bg-slate-200 lg:block" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => void toggleOrderAlerts()}
+              title={orderAlertsEnabled ? 'Turn off new order sound alerts' : 'Turn on new order sound alerts'}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${orderAlertsEnabled ? 'border-emerald-200 bg-emerald-50 text-[#056B4E]' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{orderAlertsEnabled ? 'Sound on' : 'Order sound'}</span>
+            </button>
 
             {/* Return to Marketplace */}
             <button
@@ -2360,6 +2391,19 @@ export const AdminControlPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <input type="file" accept="application/pdf,.pdf" onChange={(event) => setRiderAgreementFile(event.target.files?.[0] || null)} className="max-w-full text-xs" />
                       <button type="button" disabled={!riderAgreementFile || isUploadingRiderAgreement} onClick={() => void handleUploadRiderAgreement()} className="rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{isUploadingRiderAgreement ? 'Uploading…' : 'Upload agreement'}</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50/60 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Kora Rider Android app</h3>
+                      <p className="mt-1 text-xs text-slate-600">Upload the latest APK. Only approved riders can download it from their account.</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(event) => setRiderAppFile(event.target.files?.[0] || null)} className="max-w-full text-xs" />
+                      <button type="button" disabled={!riderAppFile || isUploadingRiderApp} onClick={() => void handleUploadRiderApp()} className="rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{isUploadingRiderApp ? 'Publishing…' : 'Publish APK'}</button>
                     </div>
                   </div>
                 </div>

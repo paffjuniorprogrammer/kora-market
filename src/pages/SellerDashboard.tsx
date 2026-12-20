@@ -85,7 +85,9 @@ export const SellerDashboard: React.FC = () => {
     showToast,
     setCurrentPage,
     currentUser,
-    logoutUser
+    logoutUser,
+    orderAlertsEnabled,
+    toggleOrderAlerts
   } = useMarketplace();
 
   // Active dashboard tab
@@ -481,6 +483,16 @@ export const SellerDashboard: React.FC = () => {
             </div>
 
             <span className="hidden h-5 w-px bg-slate-200 lg:block" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => void toggleOrderAlerts()}
+              title={orderAlertsEnabled ? 'Turn off new order sound alerts' : 'Turn on new order sound alerts'}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${orderAlertsEnabled ? 'border-emerald-200 bg-emerald-50 text-[#056B4E]' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{orderAlertsEnabled ? 'Sound on' : 'Order sound'}</span>
+            </button>
 
             {/* View Storefront */}
             <button
@@ -2078,7 +2090,7 @@ export const SellerDashboard: React.FC = () => {
                     alt="Preview"
                     className="w-9 h-9 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=100&q=80';
+                      (e.target as HTMLImageElement).style.visibility = 'hidden';
                     }}
                   />
                 </div>

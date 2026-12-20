@@ -106,6 +106,12 @@ interface MarketplaceContextType {
   openLoginModal: (targetRole?: UserRole) => void;
   closeLoginModal: () => void;
   signInWithEmail: (email: string, password: string) => Promise<void>;
+  verifySignupOtp: (email: string, token: string) => Promise<void>;
+  resendSignupOtp: (email: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
+  isPasswordRecovery: boolean;
+  updatePasswordAfterRecovery: (password: string) => Promise<void>;
+  signupVerificationEmail: string | null;
   registerClient: (name: string, email: string, phone: string, password: string) => Promise<boolean>;
   signInWithGoogle: () => Promise<void>;
   completeRequiredProfile: (phone: string, acceptTerms: boolean) => Promise<void>;
@@ -120,12 +126,16 @@ interface MarketplaceContextType {
   closeRiderApplicationModal: () => void;
   submitRiderApplication: (input: RiderApplicationInput) => Promise<void>;
   uploadRiderAgreement: (file: File) => Promise<void>;
+  uploadRiderAppRelease: (file: File) => Promise<void>;
+  downloadRiderAppRelease: () => Promise<string>;
   riderApplications: RiderApplication[];
   refreshMarketplaceData: () => Promise<void>;
   reviewRiderApplication: (applicationId: string, approve: boolean, reason?: string) => Promise<void>;
   recordShopView: (shopId: string) => void;
   rateShop: (shopId: string, rating: number, review?: string) => Promise<void>;
   enableOfferNotifications: () => Promise<void>;
+  orderAlertsEnabled: boolean;
+  toggleOrderAlerts: () => Promise<void>;
   openRiderApplicationDocument: (storagePath: string) => Promise<void>;
   supabaseConfigured: boolean;
 
@@ -229,6 +239,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Authentication State
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [signupVerificationEmail, setSignupVerificationEmail] = useState<string | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase));
   const [backendStatus, setBackendStatus] = useState<'not-configured' | 'connecting' | 'ready' | 'error'>(
     supabase ? 'connecting' : 'not-configured'
@@ -300,7 +312,59 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [uploadPaymentProofModalOrder, setUploadPaymentProofModalOrder] = useState<Order | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [orderAlertsEnabled, setOrderAlertsEnabled] = useState(() => {
+    try { return localStorage.getItem('kora-order-alerts-enabled') === 'true'; } catch { return false; }
+  });
+  const orderAudioContext = useRef<AudioContext | null>(null);
   const catalogLoads = useRef(new Map<string, Promise<void>>());
+
+  const playOrderAlert = useCallback(() => {
+    if (!orderAlertsEnabled) return;
+    try {
+      const AudioContextConstructor = window.AudioContext;
+      if (!AudioContextConstructor) return;
+      const context = orderAudioContext.current || new AudioContextConstructor();
+      orderAudioContext.current = context;
+      if (context.state === 'suspended') void context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(880, context.currentTime);
+      oscillator.frequency.setValueAtTime(1175, context.currentTime + 0.13);
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.2, context.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.45);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.46);
+    } catch (error) {
+      console.warn('Order alert sound could not play:', error);
+    }
+  }, [orderAlertsEnabled]);
+
+  const toggleOrderAlerts = async () => {
+    if (orderAlertsEnabled) {
+      setOrderAlertsEnabled(false);
+      try { localStorage.setItem('kora-order-alerts-enabled', 'false'); } catch { /* Ignore storage restrictions. */ }
+      return;
+    }
+    try {
+      if (window.AudioContext) {
+        const context = orderAudioContext.current || new window.AudioContext();
+        orderAudioContext.current = context;
+        await context.resume();
+      }
+      if ('Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission();
+      }
+      try { localStorage.setItem('kora-order-alerts-enabled', 'true'); } catch { /* Ignore storage restrictions. */ }
+      setOrderAlertsEnabled(true);
+      showToast('New order sound alerts are on for this browser.', 'success');
+    } catch {
+      showToast('This browser could not enable sound alerts.', 'error');
+    }
+  };
 
   const publicShopColumns = 'id, name, slug, tagline, description, category, image_path, banner_path, province, district, sector, cell, street, landmark, latitude, longitude, status, is_verified, created_at, open_time, close_time, is_open, view_count';
 
@@ -390,25 +454,18 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const hasRole = (role: string) => roles.some((entry) => entry.role === role);
     const accountRole = hasRole('admin')
       ? 'admin'
-      : hasRole('rider')
-        ? 'rider'
-        : hasRole('seller') && shop?.status === 'active' && shop.is_verified
+      : hasRole('seller') && shop?.status === 'active' && shop.is_verified
           ? 'seller'
           : hasRole('client')
             ? 'client'
-            : null;
+            : hasRole('rider')
+              ? 'client'
+              : null;
 
     if (!accountRole) {
       throw new Error('Your account has no active role. Please contact support.');
     }
 
-    if (accountRole === 'rider') {
-      const { error } = await client.auth.signOut();
-      if (error) {
-        throw new Error(`Approved riders must use the Kora Rider app. Sign-out failed: ${error.message}`);
-      }
-      throw new Error('Approved riders must sign in using the Kora Rider mobile app.');
-    }
     const user: User = {
       id: authUser.id,
       name: profile?.full_name || authUser.user_metadata.full_name || authUser.email || 'Kora user',
@@ -498,6 +555,47 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
+  const verifySignupOtp = async (email: string, token: string) => {
+    const client = getSupabaseClient();
+    const { data, error } = await client.auth.verifyOtp({ email: email.trim().toLowerCase(), token: token.trim(), type: 'signup' });
+    if (error) throw error;
+    if (!data.user) throw new Error('Email verification did not return an account.');
+    const phone = String(data.user.user_metadata.phone || '');
+    const { error: profileError } = await client.rpc('complete_required_profile', {
+      p_phone: phone,
+      p_accept_terms: true
+    });
+    if (profileError) throw profileError;
+    setSignupVerificationEmail(null);
+    const account = await refreshAccount(data.user);
+    showToast(`Email verified. Welcome to Kora Market, ${account.user.name}!`, 'success');
+  };
+
+  const resendSignupOtp = async (email: string) => {
+    const { error } = await getSupabaseClient().auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    if (error) throw error;
+    showToast('A new verification code has been sent.', 'info');
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    const { error } = await getSupabaseClient().auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+      redirectTo: `${window.location.origin}/`
+    });
+    if (error) throw error;
+    // Keep this generic so the form does not reveal whether an email is registered.
+    showToast('If an account uses this email, a password reset link will arrive shortly. New to Kora? You can register instead.', 'info');
+  };
+
+  const updatePasswordAfterRecovery = async (password: string) => {
+    if (!isPasswordRecovery) throw new Error('Open the password reset link from your email first.');
+    const client = getSupabaseClient();
+    const { error } = await client.auth.updateUser({ password });
+    if (error) throw error;
+    setIsPasswordRecovery(false);
+    await client.auth.signOut();
+    showToast('Your password has been reset. Sign in with the new password.', 'success');
+  };
+
   const registerClient = async (
     name: string,
     email: string,
@@ -545,6 +643,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     showToast('If this email can be registered, verification instructions will arrive shortly.', 'info');
+    setSignupVerificationEmail(cleanEmail);
+    setIsAuthModalOpen(true);
     return false;
   };
 
@@ -1129,6 +1229,25 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         refunded: 'Refunded'
       };
 
+      const riderByOrderId = new Map<string, { id: string; name: string; phone: string; motorcyclePlate: string }>();
+      if (viewer.role === 'client' && data?.length) {
+        const { data: riderDetails, error: riderDetailsError } = await client.rpc('get_customer_order_rider_details', {
+          p_order_ids: data.map((row: any) => row.id)
+        });
+        if (riderDetailsError) {
+          console.warn('Assigned rider details could not be loaded:', riderDetailsError.message);
+        } else {
+          for (const rider of riderDetails || []) {
+            riderByOrderId.set(rider.order_id, {
+              id: rider.rider_id,
+              name: rider.rider_name,
+              phone: rider.rider_phone,
+              motorcyclePlate: rider.motorcycle_plate
+            });
+          }
+        }
+      }
+
       const mappedOrders: Order[] = (data || []).map((row: any) => {
         const matchingShop = shops.find((s) => s.id === row.shop_id);
         const items = (row.order_items || []).map((itemRow: any) => ({
@@ -1139,7 +1258,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             name: itemRow.product_name,
             category: 'Item',
             price: Number(itemRow.unit_price_rwf),
-            image: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
+            image: products.find((product) => product.id === itemRow.product_id)?.image || '',
             unit: '1 unit',
             inStock: true
           },
@@ -1170,10 +1289,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             hour: '2-digit',
             minute: '2-digit'
           }),
+          createdAt: row.created_at,
           status: statusMap[row.status] || 'Received',
           paymentStatus: paymentStatusMap[row.payment_status] || 'Not paid',
           paymentProofUrl: proofUrl,
           completedByCustomer: row.completed_by_customer,
+          assignedRider: riderByOrderId.get(row.id),
           notes: row.notes || undefined,
           riderRating: row.rider_rating,
           riderReview: row.rider_review
@@ -1184,7 +1305,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch (err) {
       console.warn('Could not load orders:', err);
     }
-  }, [shops, currentUser]);
+  }, [shops, products, currentUser]);
 
   const openRiderApplicationModal = () => {
     setIsRiderApplicationModalOpen(true);
@@ -1335,6 +1456,35 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Rider agreement uploaded and published.', 'success');
   };
 
+  const uploadRiderAppRelease = async (file: File) => {
+    if (!currentUser || currentUser.role !== 'admin') throw new Error('Only an administrator can publish the rider app.');
+    if (!file.name.toLowerCase().endsWith('.apk')) throw new Error('Choose the Kora Rider Android APK file.');
+    if (file.size > 100 * 1024 * 1024) throw new Error('The rider app APK must be 100 MB or smaller.');
+    const client = getSupabaseClient();
+    const path = `latest/${Date.now()}-${crypto.randomUUID()}.apk`;
+    const { error: uploadError } = await client.storage.from('rider-app-releases').upload(path, file, {
+      upsert: false,
+      contentType: 'application/vnd.android.package-archive'
+    });
+    if (uploadError) throw uploadError;
+    const { error } = await client.rpc('set_rider_app_release_path', { p_path: path });
+    if (error) {
+      await client.storage.from('rider-app-releases').remove([path]);
+      throw error;
+    }
+    showToast('Rider app published. Approved riders can download it from their account.', 'success');
+  };
+
+  const downloadRiderAppRelease = async () => {
+    const client = getSupabaseClient();
+    const { data: path, error: pathError } = await client.rpc('get_approved_rider_app_release_path');
+    if (pathError) throw pathError;
+    if (typeof path !== 'string' || !path) throw new Error('The rider app download is unavailable.');
+    const { data, error } = await client.storage.from('rider-app-releases').createSignedUrl(path, 300, { download: 'Kora-Rider.apk' });
+    if (error || !data?.signedUrl) throw error || new Error('Could not prepare the rider app download.');
+    return data.signedUrl;
+  };
+
   const reviewRiderApplication = async (applicationId: string, approve: boolean, reason?: string) => {
     const { error } = await getSupabaseClient().rpc('review_rider_application', {
       p_application_id: applicationId,
@@ -1472,7 +1622,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     };
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' && session?.user) {
+        setIsPasswordRecovery(true);
+        setIsAuthModalOpen(true);
+        setSignupVerificationEmail(null);
+        return;
+      }
       queueMicrotask(() => {
         void handleSession(session?.user || null);
       });
@@ -1539,6 +1695,90 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
       window.removeEventListener('focus', refreshCatalog);
+      void client.removeChannel(channel);
+    };
+  }, [currentUser?.id, currentUser?.role]);
+
+  useEffect(() => {
+    if (!supabase || !currentUser || (currentUser.role !== 'client' && currentUser.role !== 'seller' && currentUser.role !== 'admin')) return;
+    const client = getSupabaseClient();
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshOrders = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void loadOrders(currentUser).catch((error: unknown) => console.error('Could not refresh live orders:', error));
+      }, 200);
+    };
+    let channel = client.channel(`live-orders-${currentUser.id}`);
+    const filter = currentUser.role === 'client'
+      ? `customer_id=eq.${currentUser.id}`
+      : currentUser.role === 'seller' && currentUser.shopId
+        ? `shop_id=eq.${currentUser.shopId}`
+        : undefined;
+    channel = channel.on('postgres_changes', {
+      event: '*', schema: 'public', table: 'orders', ...(filter ? { filter } : {})
+    }, (payload) => {
+      refreshOrders();
+      if (payload.eventType !== 'INSERT' || (currentUser.role !== 'seller' && currentUser.role !== 'admin')) return;
+      const order = payload.new as { order_number?: string; shop_id?: string };
+      if (currentUser.role === 'seller' && currentUser.shopId && order.shop_id !== currentUser.shopId) return;
+      const title = 'New Kora Market order';
+      const body = `Order ${order.order_number || ''} has arrived. Open orders to review it.`;
+      showToast(body, 'info');
+      playOrderAlert();
+      if ('Notification' in window && Notification.permission === 'granted') {
+        if ('serviceWorker' in navigator) {
+          void navigator.serviceWorker.getRegistration().then((registration) => {
+            if (registration) void registration.showNotification(title, { body, icon: '/pwa-icon.svg', badge: '/pwa-icon.svg', tag: `order-${order.order_number || Date.now()}` });
+            else new Notification(title, { body, icon: '/pwa-icon.svg' });
+          });
+        } else new Notification(title, { body, icon: '/pwa-icon.svg' });
+      }
+    }).subscribe();
+    const refreshOnFocus = () => refreshOrders();
+    window.addEventListener('focus', refreshOnFocus);
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      window.removeEventListener('focus', refreshOnFocus);
+      void client.removeChannel(channel);
+    };
+  }, [currentUser?.id, currentUser?.role, currentUser?.shopId, loadOrders, playOrderAlert]);
+
+  useEffect(() => {
+    if (!supabase || !currentUser) return;
+    const client = getSupabaseClient();
+    let active = true;
+    const refreshApplication = async () => {
+      try {
+        const { data, error } = await client.auth.getUser();
+        if (error) throw error;
+        if (!data.user || !active) return;
+        const account = await loadAccount(data.user);
+        if (active) {
+          setCurrentUser(account.user);
+          setProfileCompletionRequired(account.profileCompletionRequired);
+          if (account.user.role === 'admin') void loadRiderApplications().catch((error: unknown) => console.warn('Rider requests could not refresh:', error));
+        }
+      } catch (error) {
+        console.warn('Rider application status could not refresh:', error);
+      }
+    };
+    let channel = client.channel(`rider-application-status-${currentUser.id}`);
+    channel = channel.on('postgres_changes', {
+      event: '*', schema: 'public', table: 'rider_applications',
+      ...(currentUser.role === 'admin' ? {} : { filter: `user_id=eq.${currentUser.id}` })
+    }, () => {
+      if (currentUser.role === 'admin') void loadRiderApplications().catch((error: unknown) => console.warn('Rider requests could not refresh:', error));
+      else void refreshApplication();
+    }).subscribe();
+    const refreshApplicationOnFocus = () => {
+      if (currentUser.role === 'admin') void loadRiderApplications().catch((error: unknown) => console.warn('Rider requests could not refresh:', error));
+      else void refreshApplication();
+    };
+    window.addEventListener('focus', refreshApplicationOnFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshApplicationOnFocus);
       void client.removeChannel(channel);
     };
   }, [currentUser?.id, currentUser?.role]);
@@ -2724,6 +2964,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         openLoginModal,
         closeLoginModal,
         signInWithEmail,
+        verifySignupOtp,
+        resendSignupOtp,
+        requestPasswordReset,
+        isPasswordRecovery,
+        updatePasswordAfterRecovery,
+        signupVerificationEmail,
         registerClient,
         signInWithGoogle,
         completeRequiredProfile,
@@ -2738,6 +2984,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         closeRiderApplicationModal,
         submitRiderApplication,
         uploadRiderAgreement,
+        uploadRiderAppRelease,
+        downloadRiderAppRelease,
         riderApplications,
         refreshMarketplaceData,
         reviewRiderApplication,
@@ -2745,6 +2993,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         recordShopView,
         rateShop,
         enableOfferNotifications,
+        orderAlertsEnabled,
+        toggleOrderAlerts,
         supabaseConfigured,
         globalSearch,
         setGlobalSearch,

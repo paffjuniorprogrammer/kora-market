@@ -76,7 +76,8 @@ export const RiderApplicationModal: React.FC = () => {
           }
           const signedIn = await registerClient(applicantFullName, applicantEmail, applicantPhone, applicantPassword);
           if (!signedIn) {
-            showToast('Account registered! Verify your email to activate and submit your rider application.', 'info');
+            setAccountMode('signin');
+            showToast('Verify the email code in the sign-in window, then return here and submit your rider application.', 'info');
             setIsSubmitting(false);
             return;
           }

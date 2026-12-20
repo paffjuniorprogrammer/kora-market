@@ -9,6 +9,7 @@ export type RiderOrder = {
   shop_id: string;
   shop_name?: string;
   shop_phone?: string;
+  shop_address?: string;
   delivery_latitude: number | null;
   delivery_longitude: number | null;
   order_items: { product_name: string; quantity: number }[];

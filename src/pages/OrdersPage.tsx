@@ -21,7 +21,8 @@ import {
   PackageCheck,
   CreditCard,
   Smartphone,
-  PhoneCall
+  PhoneCall,
+  Download
 } from 'lucide-react';
 import type { OrderStatus, Order } from '../types';
 import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
@@ -41,7 +42,8 @@ export const OrdersPage: React.FC = () => {
     cancelOrder, 
     completeOrderByCustomer, 
     rateRider, 
-    updateUserProfile 
+    updateUserProfile,
+    downloadRiderAppRelease
   } = useMarketplace();
 
   // Navigation tab: orders | cart | favourites | profile
@@ -62,8 +64,14 @@ export const OrdersPage: React.FC = () => {
   const [ratingComment, setRatingComment] = useState<string>('');
 
   // Call rider state
-  const [callingRider, setCallingRider] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [clockNow, setClockNow] = useState(Date.now());
+  const [isDownloadingRiderApp, setIsDownloadingRiderApp] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Profile & Settings form state
   const [profName, setProfName] = useState(currentUser?.name || '');
@@ -107,8 +115,8 @@ export const OrdersPage: React.FC = () => {
   }, [currentUser]);
 
   // Partition orders
-  const activeOrders = orders.filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled');
-  const historyOrders = orders.filter((o) => o.status === 'Delivered' || o.status === 'Cancelled');
+  const activeOrders = orders.filter((o) => o.status !== 'Cancelled' && (o.status !== 'Delivered' || !o.completedByCustomer));
+  const historyOrders = orders.filter((o) => o.status === 'Cancelled' || (o.status === 'Delivered' && o.completedByCustomer));
 
   const orderSteps: OrderStatus[] = [
     'Received',
@@ -123,19 +131,28 @@ export const OrdersPage: React.FC = () => {
     return orderSteps.indexOf(status);
   };
 
-  const handleCallRider = (phone: string, riderName: string) => {
-    setCallingRider(true);
-    showToast(`Calling rider ${riderName} at ${phone}...`, 'info');
-    setTimeout(() => {
-      setCallingRider(false);
-    }, 2500);
-  };
-
   const handleCopyCode = (code: string, dialString: string) => {
     navigator.clipboard?.writeText(code);
     setCopiedCode(code);
     showToast(`MoMo code ${code} copied! Dial: ${dialString}`);
     setTimeout(() => setCopiedCode(null), 3000);
+  };
+
+  const handleDownloadRiderApp = async () => {
+    setIsDownloadingRiderApp(true);
+    try {
+      const url = await downloadRiderAppRelease();
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Kora-Rider.apk';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not download the rider app.', 'error');
+    } finally {
+      setIsDownloadingRiderApp(false);
+    }
   };
 
   // GPS Location detection
@@ -190,7 +207,7 @@ export const OrdersPage: React.FC = () => {
     if (!orderToComplete) return;
     const finalReview = complimentTag ? `${complimentTag}: ${ratingComment}`.trim() : ratingComment;
     try {
-      if (orderToComplete.status === 'Delivered') {
+      if (orderToComplete.completedByCustomer) {
         await rateRider(orderToComplete.id, selectedRating, finalReview);
       } else {
         await completeOrderByCustomer(orderToComplete.id, selectedRating, finalReview);
@@ -348,11 +365,16 @@ export const OrdersPage: React.FC = () => {
                   ) : (
                     activeOrders.map((order) => {
                       const shopInfo = shops.find((s) => s.id === order.shopId);
-                      const momoMerchantCode = shopInfo?.momoCode || '054 221';
-                      const momoMerchantName = shopInfo?.momoName || `${order.shopName.toUpperCase()} LTD`;
-                      const ussdDialCode = `*182*8*1*${momoMerchantCode}*${order.totalPrice}#`;
+                      const momoMerchantCode = shopInfo?.momoCode?.trim() || '';
+                      const momoMerchantName = shopInfo?.momoName?.trim() || '';
+                      const ussdDialCode = momoMerchantCode ? `*182*8*1*${momoMerchantCode}*${order.totalPrice}#` : '';
                       const currentStepIdx = getStepIndex(order.status);
                       const isCancellable = order.status === 'Received' || order.status === 'Accepted' || order.status === 'Preparing';
+                      const canConfirmDelivery = Boolean(order.assignedRider)
+                        && order.paymentStatus === 'Paid'
+                        && order.status === 'Delivered'
+                        && !order.completedByCustomer;
+                      const minutesWaiting = Math.max(0, Math.floor((clockNow - new Date(order.createdAt).getTime()) / 60_000));
 
                       return (
                         <div 
@@ -442,15 +464,16 @@ export const OrdersPage: React.FC = () => {
                           </div>
 
                           {/* 2-Column Grid: MoMo Payment Code & Rider Details */}
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 sm:p-4">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             
                             {/* Card 1: Shop Payment Details & Device Proof Upload */}
-                            <div className="bg-[#FFF8F4] p-4 sm:p-5 rounded-2xl border border-[#F06522]/25 space-y-3 flex flex-col justify-between">
+                            <div className="order-2 md:order-2 bg-white p-3 sm:p-4 rounded-xl border border-[#F06522]/20 space-y-3 flex flex-col justify-between">
                               <div className="space-y-2.5">
                                 <div className="flex items-center justify-between">
                                   <div className="flex items-center space-x-1.5 text-[#F06522] font-bold text-xs uppercase tracking-wider">
                                     <Smartphone className="w-4 h-4" />
-                                    <span>Pay Shop Merchant MoMo</span>
+                                    <span>Pay the shop with MoMo</span>
                                   </div>
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                     order.paymentStatus === 'Paid'
@@ -464,8 +487,8 @@ export const OrdersPage: React.FC = () => {
                                 {/* MoMo Code Box */}
                                 <div className="bg-white p-3 rounded-xl border border-[#F06522]/30 space-y-1">
                                   <div className="flex items-center justify-between">
-                                    <span className="text-[11px] text-gray-500 font-medium">Merchant Pay Code:</span>
-                                    <button
+                                  <span className="text-[11px] text-gray-500 font-medium">MoMo Pay Code:</span>
+                                    {momoMerchantCode && <button
                                       onClick={() => handleCopyCode(momoMerchantCode, ussdDialCode)}
                                       className="flex items-center space-x-1 text-[11px] font-bold text-[#F06522] hover:underline cursor-pointer"
                                     >
@@ -480,18 +503,18 @@ export const OrdersPage: React.FC = () => {
                                           <span>Copy Code</span>
                                         </>
                                       )}
-                                    </button>
+                                    </button>}
                                   </div>
                                   <div className="text-base font-bold font-mono text-gray-900 tracking-wide">
-                                    {momoMerchantCode}
+                                      {momoMerchantCode || 'Shop payment code unavailable'}
                                   </div>
                                   <div className="text-[11px] text-gray-600 font-semibold truncate">
-                                    {momoMerchantName}
+                                    {momoMerchantName || 'Payment account name unavailable'}
                                   </div>
                                 </div>
 
                                 {/* USSD Quick Dial Instruction */}
-                                <div className="bg-white/80 p-2.5 rounded-xl border border-gray-200 text-xs text-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                {momoMerchantCode && <div className="bg-white/80 p-2.5 rounded-xl border border-gray-200 text-xs text-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                   <div>
                                     <div className="text-[10px] text-gray-500 font-bold uppercase">MTN / Airtel USSD Dial:</div>
                                     <code className="text-xs font-mono font-bold text-[#056B4E]">{ussdDialCode}</code>
@@ -517,18 +540,16 @@ export const OrdersPage: React.FC = () => {
                                       <span className="hidden sm:inline">Copy</span>
                                     </button>
                                   </div>
-                                </div>
+                                </div>}
 
                                 {/* Amount Breakdown */}
-                                <div className="flex items-center justify-between text-xs text-gray-600 pt-1">
-                                  <span>Items Subtotal: <strong>{order.itemsSubtotal.toLocaleString()} RWF</strong></span>
-                                  <span>Delivery Fee: <strong>{order.deliveryFee.toLocaleString()} RWF</strong></span>
-                                </div>
                               </div>
 
                               {/* Upload Proof of Payment Zone (Device Upload) */}
                               <div className="space-y-2 pt-2 border-t border-[#F06522]/20">
-                                {order.paymentProofUrl ? (
+                                {order.paymentStatus === 'Paid' ? (
+                                  <div className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-[11px] font-semibold text-emerald-800">Payment confirmed</div>
+                                ) : order.paymentProofUrl ? (
                                   <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-center justify-between text-xs">
                                     <div className="flex items-center space-x-2 text-emerald-800">
                                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -556,14 +577,14 @@ export const OrdersPage: React.FC = () => {
                             </div>
 
                             {/* Card 2: Assigned Rider Details & Complete Order Action */}
-                            <div className="bg-gray-50 p-4 sm:p-5 rounded-2xl border border-gray-100 space-y-4 flex flex-col justify-between">
+                            <div className="order-1 md:order-1 bg-white p-3 sm:p-4 rounded-xl border border-gray-200/80 space-y-3 flex flex-col justify-between">
                               <div className="space-y-3">
                                 <div className="flex items-center justify-between">
                                   <div className="text-xs font-bold text-gray-900 uppercase tracking-wider flex items-center space-x-1.5">
                                     <Bike className="w-4 h-4 text-[#056B4E]" />
                                     <span>Assigned Delivery Rider</span>
                                   </div>
-                                  {order.rider ? (
+                                  {order.assignedRider ? (
                                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                                       {order.status === 'Picked up' ? 'On The Way' : 'Assigned'}
                                     </span>
@@ -574,41 +595,36 @@ export const OrdersPage: React.FC = () => {
                                   )}
                                 </div>
 
-                                {order.rider ? (
+                                {order.assignedRider ? (
                                   <div className="bg-white p-3 rounded-xl border border-gray-200/80 flex items-center justify-between">
                                     <div className="flex items-center space-x-3">
                                       <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#056B4E] to-[#056B4E] text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
-                                        {order.rider.letter || order.rider.name.charAt(0)}
+                                        {order.assignedRider.name.charAt(0).toUpperCase()}
                                       </div>
                                       <div>
                                         <div className="text-xs sm:text-sm font-bold text-gray-900">
-                                          {order.rider.name}
+                                          {order.assignedRider.name}
                                         </div>
                                         <div className="text-[11px] text-gray-500 flex items-center space-x-2 mt-0.5">
-                                          <span>Plate: <strong className="text-gray-800">{order.rider.motorcyclePlate}</strong></span>
-                                          <span>·</span>
-                                          <span className="flex items-center text-amber-500 font-bold">
-                                            <Star className="w-3 h-3 fill-amber-400 mr-0.5" />
-                                            {order.rider.rating || 4.9}
-                                          </span>
+                                          <span>Plate: <strong className="text-gray-800">{order.assignedRider.motorcyclePlate}</strong></span>
                                         </div>
+                                        <div className="mt-0.5 text-[11px] text-gray-600">{order.assignedRider.phone}</div>
                                       </div>
                                     </div>
 
-                                    <button
-                                      onClick={() => handleCallRider(order.rider?.phone || '+250 788 000 000', order.rider?.name || 'Rider')}
-                                      disabled={callingRider}
-                                      className="p-2.5 rounded-full bg-[#056B4E] hover:bg-[#03523B] text-white shadow-xs cursor-pointer transition-transform active:scale-95"
-                                      title="Call Rider"
+                                    <a
+                                      href={`tel:${order.assignedRider.phone}`}
+                                      className="p-2.5 rounded-full bg-[#056B4E] hover:bg-[#03523B] text-white shadow-xs transition-transform active:scale-95"
+                                      title={`Call ${order.assignedRider.name}`}
                                     >
                                       <Phone className="w-4 h-4" />
-                                    </button>
+                                    </a>
                                   </div>
                                 ) : (
                                   <div className="bg-white p-3.5 rounded-xl border border-gray-200 text-xs text-gray-500 text-center space-y-1">
                                     <Clock className="w-5 h-5 text-amber-500 mx-auto" />
                                     <p className="font-semibold text-gray-700">Waiting for Rider Assignment</p>
-                                    <p className="text-[11px]">The shop is packing your items. A verified local rider will be assigned shortly.</p>
+                                    <p className="text-[11px]">Waiting {minutesWaiting} min. The offer moves to another nearby online rider if it is not accepted within one minute.</p>
                                   </div>
                                 )}
 
@@ -622,21 +638,29 @@ export const OrdersPage: React.FC = () => {
                                 </div>
                               </div>
 
-                              {/* MARK ORDER COMPLETED BUTTON */}
+                              {/* A single action is available for the order's current stage. */}
                               <div className="pt-2 border-t border-gray-200">
-                                <button
-                                  onClick={() => setOrderToComplete(order)}
-                                  className="w-full py-3 px-4 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer active:scale-95"
-                                >
-                                  <PackageCheck className="w-4 h-4" />
-                                  <span>I Have Received My Order (Release Rider Coin)</span>
-                                </button>
-                                <p className="text-[10px] text-center text-gray-400 mt-1">
-                                  Releases {order.deliveryFee.toLocaleString()} RWF to the rider wallet and completes order.
-                                </p>
+                                {canConfirmDelivery ? (
+                                  <button
+                                    onClick={() => setOrderToComplete(order)}
+                                    className="w-full py-2.5 px-3 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                                  >
+                                    <PackageCheck className="w-4 h-4" />
+                                    <span>Confirm received & release {order.deliveryFee.toLocaleString()} RWF to rider</span>
+                                  </button>
+                                ) : (
+                                  <p className="text-[11px] text-center text-gray-500">
+                                    {order.status === 'Delivered' && order.paymentStatus !== 'Paid'
+                                      ? 'Confirm payment before rider earnings can be released.'
+                                      : order.status === 'Delivered'
+                                        ? 'A rider must be assigned before delivery can be confirmed.'
+                                        : 'You can confirm receipt after the assigned rider delivers your order.'}
+                                  </p>
+                                )}
                               </div>
                             </div>
 
+                          </div>
                           </div>
 
                           {/* Ordered Items Summary */}
@@ -714,11 +738,11 @@ export const OrdersPage: React.FC = () => {
                         </div>
 
                         {/* Rider & rating details in history */}
-                        {ord.rider && (
+                        {ord.assignedRider && (
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-gray-600 bg-gray-50 p-2.5 rounded-xl gap-2">
                             <div className="flex items-center space-x-2">
                               <Bike className="w-3.5 h-3.5 text-[#056B4E]" />
-                              <span>Delivered by <strong>{ord.rider.name}</strong> ({ord.rider.motorcyclePlate})</span>
+                              <span>Delivered by <strong>{ord.assignedRider.name}</strong> ({ord.assignedRider.motorcyclePlate})</span>
                             </div>
 
                             {ord.riderRating ? (
@@ -802,6 +826,24 @@ export const OrdersPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              {currentUser.riderApplicationStatus && <div className="rounded-2xl border border-[#056B4E]/20 bg-[#EAF8F2]/60 p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900">Rider application: {currentUser.riderApplicationStatus}</h3>
+                    <p className="mt-1 text-xs text-gray-600">
+                      {currentUser.riderApplicationStatus === 'Approved'
+                        ? 'Your application is approved. Download the Kora Rider app to receive deliveries.'
+                        : currentUser.riderApplicationStatus === 'Pending'
+                          ? 'Your application is being reviewed. This status updates automatically.'
+                          : currentUser.riderApplicationRejectionReason || 'Please review the application requirements before applying again.'}
+                    </p>
+                  </div>
+                  {currentUser.riderApplicationStatus === 'Approved' && <button type="button" onClick={() => void handleDownloadRiderApp()} disabled={isDownloadingRiderApp} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">
+                    <Download className="h-4 w-4" />{isDownloadingRiderApp ? 'Preparing download…' : 'Download Kora Rider APK'}
+                  </button>}
+                </div>
+              </div>}
 
               {/* Form: Profile, GPS Location & MoMo Payment Configuration */}
               <form onSubmit={handleSaveProfile} className="space-y-5 text-xs">
@@ -1038,7 +1080,7 @@ export const OrdersPage: React.FC = () => {
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
               <div className="flex items-center space-x-2">
                 <PackageCheck className="w-5 h-5 text-[#056B4E]" />
-                <h3 className="text-base font-bold text-gray-900">Confirm Order Arrival</h3>
+                <h3 className="text-base font-bold text-gray-900">{orderToComplete.completedByCustomer ? 'Rate your rider' : 'Confirm Order Arrival'}</h3>
               </div>
               <button
                 onClick={() => setOrderToComplete(null)}
@@ -1049,20 +1091,21 @@ export const OrdersPage: React.FC = () => {
             </div>
 
             <p className="text-gray-600 leading-snug">
-              Confirm that you have received your package from <strong>{orderToComplete.shopName}</strong>. 
-              Completing this will immediately release <strong>{orderToComplete.deliveryFee.toLocaleString()} RWF</strong> into the rider's wallet.
+              {orderToComplete.completedByCustomer
+                ? <>Share feedback about the delivery from <strong>{orderToComplete.shopName}</strong>.</>
+                : <>Confirm that you received your package from <strong>{orderToComplete.shopName}</strong>. This releases <strong>{orderToComplete.deliveryFee.toLocaleString()} RWF</strong> to the assigned rider.</>}
             </p>
 
             {/* Rider Identity Box */}
-            {orderToComplete.rider && (
+            {orderToComplete.assignedRider && (
               <div className="p-3 bg-emerald-50/60 border border-emerald-200/60 rounded-2xl flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-full bg-[#056B4E] text-white flex items-center justify-center font-bold text-sm shrink-0">
-                  {orderToComplete.rider.letter || orderToComplete.rider.name.charAt(0)}
+                  {orderToComplete.assignedRider.name.charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <div className="font-bold text-gray-900">{orderToComplete.rider.name}</div>
+                  <div className="font-bold text-gray-900">{orderToComplete.assignedRider.name}</div>
                   <div className="text-[11px] text-gray-500">
-                    Motorcycle: {orderToComplete.rider.motorcyclePlate} · Release payout: +{orderToComplete.deliveryFee.toLocaleString()} RWF
+                    Motorcycle: {orderToComplete.assignedRider.motorcyclePlate} · Release payout: +{orderToComplete.deliveryFee.toLocaleString()} RWF
                   </div>
                 </div>
               </div>
@@ -1148,7 +1191,7 @@ export const OrdersPage: React.FC = () => {
                 className="flex-1 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer flex items-center justify-center space-x-1"
               >
                 <Check className="w-4 h-4" />
-                <span>Complete & Release Coins</span>
+                <span>{orderToComplete.completedByCustomer ? 'Save rating' : 'Confirm & release rider pay'}</span>
               </button>
             </div>
           </div>
