@@ -5,7 +5,7 @@ import { Lock, Mail, Phone, User, X } from 'lucide-react';
 type AuthMode = 'login' | 'register';
 
 const inputClassName =
-  'w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#00A896] focus:bg-white';
+  'w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#056B4E] focus:bg-white';
 
 export const AuthModal: React.FC = () => {
   const {
@@ -86,7 +86,7 @@ export const AuthModal: React.FC = () => {
     <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm">
       <section
         aria-labelledby="auth-title"
-        className="relative my-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+        className="relative my-auto w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl sm:p-8"
       >
         <button
           type="button"
@@ -98,8 +98,8 @@ export const AuthModal: React.FC = () => {
         </button>
 
         <div className="mb-6 pr-8">
-          <p className="text-xs font-bold uppercase tracking-wider text-[#00A896]">Kora Market</p>
-          <h1 id="auth-title" className="mt-1 text-2xl font-black text-gray-900">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#056B4E]">Kora Market</p>
+          <h1 id="auth-title" className="mt-1 text-2xl font-bold text-gray-900">
             {mode === 'login' ? 'Welcome back' : 'Create your account'}
           </h1>
           <p className="mt-1 text-sm text-gray-500">
@@ -205,7 +205,7 @@ export const AuthModal: React.FC = () => {
                   type="checkbox"
                   checked={acceptedTerms}
                   onChange={(event) => setAcceptedTerms(event.target.checked)}
-                  className="mt-1 accent-[#00A896]"
+                  className="mt-1 accent-[#056B4E]"
                   required
                 />
                 <span>
@@ -218,7 +218,7 @@ export const AuthModal: React.FC = () => {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-[#00A896] py-3 font-bold text-white transition hover:bg-[#008B7A] disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white transition hover:bg-[#03523B] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting
               ? 'Please wait...'
@@ -240,7 +240,7 @@ export const AuthModal: React.FC = () => {
           onClick={() => void handleGoogleSignIn()}
           className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white py-3 text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
         >
-          <span aria-hidden="true" className="text-base font-black text-[#4285F4]">G</span>
+          <span aria-hidden="true" className="text-base font-bold text-[#4285F4]">G</span>
           Continue with Google
         </button>
 
@@ -252,7 +252,7 @@ export const AuthModal: React.FC = () => {
               closeLoginModal();
               openShopApplicationModal();
             }}
-            className="mt-1 text-sm font-bold text-[#00A896] hover:underline"
+            className="mt-1 text-sm font-bold text-[#056B4E] hover:underline"
           >
             Apply to open a shop
           </button>
@@ -284,9 +284,9 @@ export const CompleteProfileModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4">
-      <section className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#00A896]">One more step</p>
-        <h2 className="mt-1 text-2xl font-black text-gray-900">Complete your profile</h2>
+      <section className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#056B4E]">One more step</p>
+        <h2 className="mt-1 text-2xl font-bold text-gray-900">Complete your profile</h2>
         <p className="mt-2 text-sm text-gray-500">
           Add a phone number for delivery coordination and accept our terms to continue.
         </p>
@@ -309,7 +309,7 @@ export const CompleteProfileModal: React.FC = () => {
               type="checkbox"
               checked={acceptedTerms}
               onChange={(event) => setAcceptedTerms(event.target.checked)}
-              className="mt-1 accent-[#00A896]"
+              className="mt-1 accent-[#056B4E]"
               required
             />
             <span>I agree to the Terms of Service and Privacy Policy.</span>
@@ -317,7 +317,7 @@ export const CompleteProfileModal: React.FC = () => {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-[#00A896] py-3 font-bold text-white hover:bg-[#008B7A] disabled:opacity-60"
+            className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white hover:bg-[#03523B] disabled:opacity-60"
           >
             {isSubmitting ? 'Saving...' : 'Continue'}
           </button>

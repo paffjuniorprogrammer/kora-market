@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Kora Market Rwanda",
+  "short_name": "Kora Market",
+  "description": "Discover local shops and get products delivered across Rwanda.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8FAF9",
+  "theme_color": "#056B4E",
+  "icons": [
+    { "src": "/pwa-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

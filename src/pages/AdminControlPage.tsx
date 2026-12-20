@@ -34,8 +34,6 @@ import {
   Bell,
   Clock,
   LogOut,
-  PanelLeft,
-  ChevronDown,
   Percent,
   Mail,
   MessageSquare,
@@ -43,7 +41,8 @@ import {
   Unlock,
   ExternalLink,
   Camera,
-  RefreshCw
+  RefreshCw,
+  RotateCcw
 } from 'lucide-react';
 import type { Order, Rider, RiderApplication, StaffMember, Shop } from '../types';
 import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
@@ -56,6 +55,7 @@ export const AdminControlPage: React.FC = () => {
     refreshMarketplaceData,
     deliveryRules, 
     updateDeliveryRules,
+    uploadRiderAgreement,
     orders,
     markOrderPaid,
     rejectPaymentProof,
@@ -95,7 +95,6 @@ export const AdminControlPage: React.FC = () => {
 
   // Active Navigation Tab & Sidebar Control
   const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'riders' | 'shops' | 'ads' | 'staff' | 'settings'>('overview');
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [showNotificationsDropdown, setShowNotificationsDropdown] = useState(false);
   const [liveTime, setLiveTime] = useState<string>('');
   const [isRefreshingApplications, setIsRefreshingApplications] = useState(false);
@@ -104,7 +103,8 @@ export const AdminControlPage: React.FC = () => {
     const updateClock = () => {
       const now = new Date();
       setLiveTime(
-        now.toLocaleDateString('en-GB', {
+        now.toLocaleString('en-GB', {
+          timeZone: 'Africa/Kigali',
           weekday: 'short',
           day: 'numeric',
           month: 'short',
@@ -206,6 +206,55 @@ export const AdminControlPage: React.FC = () => {
   const [termsUrl, setTermsUrl] = useState<string>(deliveryRules.termsUrl || 'https://koramarket.rw/terms-and-conditions');
   const [privacyUrl, setPrivacyUrl] = useState<string>(deliveryRules.privacyUrl || 'https://koramarket.rw/privacy-policy');
   const [refundPolicyUrl, setRefundPolicyUrl] = useState<string>(deliveryRules.refundPolicyUrl || 'https://koramarket.rw/refund-policy');
+  const [isSavingRules, setIsSavingRules] = useState(false);
+  const [riderAgreementFile, setRiderAgreementFile] = useState<File | null>(null);
+  const [isUploadingRiderAgreement, setIsUploadingRiderAgreement] = useState(false);
+
+  const hasUnsavedRules = (
+    commissionRate !== String(deliveryRules.salesCommissionPercent) ||
+    baseFee !== String(deliveryRules.deliveryBaseFee) ||
+    ratePerKm !== String(deliveryRules.ratePerKm) ||
+    ratePerKg !== String(deliveryRules.ratePerKg) ||
+    supportPhone !== (deliveryRules.supportPhone || '') ||
+    supportWhatsapp !== (deliveryRules.supportWhatsapp || '') ||
+    supportEmail !== (deliveryRules.supportEmail || '') ||
+    termsUrl !== (deliveryRules.termsUrl || '') ||
+    privacyUrl !== (deliveryRules.privacyUrl || '') ||
+    refundPolicyUrl !== (deliveryRules.refundPolicyUrl || '')
+  );
+
+  const handleResetRules = () => {
+    setCommissionRate(String(deliveryRules.salesCommissionPercent));
+    setBaseFee(String(deliveryRules.deliveryBaseFee));
+    setRatePerKm(String(deliveryRules.ratePerKm));
+    setRatePerKg(String(deliveryRules.ratePerKg));
+    setSupportPhone(deliveryRules.supportPhone || '');
+    setSupportWhatsapp(deliveryRules.supportWhatsapp || '');
+    setSupportEmail(deliveryRules.supportEmail || '');
+    setTermsUrl(deliveryRules.termsUrl || '');
+    setPrivacyUrl(deliveryRules.privacyUrl || '');
+    setRefundPolicyUrl(deliveryRules.refundPolicyUrl || '');
+  };
+
+  const configuredSupportCount = [supportPhone.trim(), supportWhatsapp.trim(), supportEmail.trim()].filter(Boolean).length;
+  const configuredPoliciesCount = [termsUrl.trim(), privacyUrl.trim(), refundPolicyUrl.trim()].filter(Boolean).length;
+  const parsedBaseFee = Number.isFinite(Number(baseFee)) ? Math.max(0, Number(baseFee)) : 0;
+  const parsedRatePerKm = Number.isFinite(Number(ratePerKm)) ? Math.max(0, Number(ratePerKm)) : 0;
+  const parsedRatePerKg = Number.isFinite(Number(ratePerKg)) ? Math.max(0, Number(ratePerKg)) : 0;
+  const sampleDeliveryFee = Math.round(parsedBaseFee + parsedRatePerKm * 1.5 + parsedRatePerKg * 2);
+
+  useEffect(() => {
+    setCommissionRate(String(deliveryRules.salesCommissionPercent));
+    setBaseFee(String(deliveryRules.deliveryBaseFee));
+    setRatePerKm(String(deliveryRules.ratePerKm));
+    setRatePerKg(String(deliveryRules.ratePerKg));
+    setSupportPhone(deliveryRules.supportPhone || '');
+    setSupportWhatsapp(deliveryRules.supportWhatsapp || '');
+    setSupportEmail(deliveryRules.supportEmail || '');
+    setTermsUrl(deliveryRules.termsUrl || '');
+    setPrivacyUrl(deliveryRules.privacyUrl || '');
+    setRefundPolicyUrl(deliveryRules.refundPolicyUrl || '');
+  }, [deliveryRules]);
 
   // Platform Metrics
   const completedOrders = orders.filter((o) => o.status === 'Delivered');
@@ -213,8 +262,6 @@ export const AdminControlPage: React.FC = () => {
   const liveRiders = riders.filter((r) => r.status === 'Active' || r.status === 'On Delivery');
   const pendingRiderApplications = riderApplications.filter((application) => application.status === 'Pending');
   const pendingWithdrawals = riderWithdrawals.filter((w) => w.status === 'Pending');
-  const totalPlatformGMV = orders.reduce((sum, o) => sum + (o.paymentStatus === 'Paid' ? o.totalPrice : 0), 0);
-  const totalCommissionEarned = Math.round(totalPlatformGMV * (deliveryRules.salesCommissionPercent / 100));
 
   // Filtered Orders
   const filteredOrders = orders.filter((order) => {
@@ -230,12 +277,18 @@ export const AdminControlPage: React.FC = () => {
   // Handle Save Commission Rules
   const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
+    const values = [commissionRate, baseFee, ratePerKm, ratePerKg].map(Number);
+    if (values.some((value) => !Number.isFinite(value) || value < 0) || values[0] > 100) {
+      showToast('Enter valid non-negative amounts and a commission between 0 and 100%.', 'error');
+      return;
+    }
+    setIsSavingRules(true);
     try {
       await updateDeliveryRules({
-        salesCommissionPercent: Number(commissionRate) || 5.0,
-        deliveryBaseFee: Number(baseFee) || 1500,
-        ratePerKm: Number(ratePerKm) || 350,
-        ratePerKg: Number(ratePerKg) || 150,
+        salesCommissionPercent: values[0],
+        deliveryBaseFee: values[1],
+        ratePerKm: values[2],
+        ratePerKg: values[3],
         supportPhone,
         supportWhatsapp,
         supportEmail,
@@ -245,17 +298,36 @@ export const AdminControlPage: React.FC = () => {
       });
     } catch (error) {
       showToast(`Unable to save delivery settings: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error');
+    } finally {
+      setIsSavingRules(false);
+    }
+  };
+
+  const handleUploadRiderAgreement = async () => {
+    if (!riderAgreementFile) {
+      showToast('Choose the rider agreement PDF first.', 'error');
+      return;
+    }
+    setIsUploadingRiderAgreement(true);
+    try {
+      await uploadRiderAgreement(riderAgreementFile);
+      setRiderAgreementFile(null);
+    } catch (error) {
+      showToast(`Unable to publish rider agreement: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error');
+    } finally {
+      setIsUploadingRiderAgreement(false);
     }
   };
 
   // Handle Create Staff Member
-  const handleCreateStaff = (e: React.FormEvent) => {
+  const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStaffName || !newStaffEmail) {
       showToast('Please provide a staff name and email', 'error');
       return;
     }
-    addStaffMember({
+    try {
+    await addStaffMember({
       name: newStaffName,
       email: newStaffEmail,
       phone: newStaffPhone || '+250 788 000 000',
@@ -268,16 +340,20 @@ export const AdminControlPage: React.FC = () => {
     setNewStaffPhone('');
     setNewStaffPermissions(['overview', 'orders', 'shops']);
     setShowCreateStaffModal(false);
+    } catch (error) {
+      showToast(`Unable to save staff record: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error');
+    }
   };
 
   // Handle Create Ad Banner
-  const handleCreateAd = (e: React.FormEvent) => {
+  const handleCreateAd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAdTitle) {
       showToast('Please enter an ad campaign title', 'error');
       return;
     }
-    addMarketplaceAd({
+    try {
+    await addMarketplaceAd({
       title: newAdTitle,
       subtitle: newAdSubtitle || 'Fresh deals available today',
       badge: newAdBadge || 'Promotion',
@@ -289,77 +365,76 @@ export const AdminControlPage: React.FC = () => {
     setNewAdTitle('');
     setNewAdSubtitle('');
     setShowCreateAdModal(false);
+    } catch (error) {
+      showToast(`Unable to save promotion: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error');
+    }
   };
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-24">
       
       {/* ========================================================
-          EXECUTIVE SUPER ADMIN TOP HEADER BAR
-          Professional SaaS header with Live Clock, Profile, Notifications & Quick Portals (Sticky)
+          TOP SUPER ADMIN CONTROL BAR
          ======================================================== */}
-      <div className="bg-white/95 backdrop-blur-md rounded-2xl sm:rounded-3xl p-3 sm:p-4 border border-gray-100 shadow-xs mb-3 sm:mb-6 sticky top-2 sm:top-4 z-30">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          
-          {/* Left: Sidebar Toggle + Brand Identity */}
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-2 rounded-xl bg-gray-50 hover:bg-[#E6F7F5] hover:text-[#00A896] border border-gray-200 text-gray-700 transition-colors cursor-pointer shrink-0"
-              title={isSidebarOpen ? 'Collapse Navigation Menu' : 'Expand Navigation Menu'}
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
+      <header className="sticky top-2 z-30 mb-5 rounded-xl border border-slate-200/90 bg-white/95 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] backdrop-blur-md sm:top-3 sm:mb-6">
+        <div className="flex h-14 items-center justify-between gap-3 px-3 sm:h-16 sm:px-4">
+          {/* Left: Brand Identity */}
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#056B4E] text-xs font-bold tracking-tight text-white shadow-xs sm:h-10 sm:w-10">
+              K
+            </div>
 
-            <div className="flex items-center space-x-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0A2E23] to-[#056B4E] text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0">
-                KM
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-[15px]">
+                  Kora Admin
+                </h1>
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Online
+                </span>
               </div>
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-sm sm:text-base font-black text-gray-900 tracking-tight">
-                    Kora Admin
-                  </h1>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" title="System Online" />
-                </div>
-                <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                  Rwanda Operations
-                </div>
+              <div className="mt-0.5 truncate text-[11px] font-medium text-slate-500">
+                Platform Operations
               </div>
             </div>
           </div>
 
-          {/* Center: Live Date & Time in Rwanda */}
-          <div className="hidden lg:flex items-center space-x-2 px-3 py-1.5 bg-gray-50 border border-gray-200/80 rounded-full text-xs text-gray-700 font-semibold">
-            <Clock className="w-3.5 h-3.5 text-[#00A896]" />
-            <span>{liveTime || 'Tuesday, 24 Nov · 18:05'}</span>
-            <span className="text-gray-300">·</span>
-            <span className="text-[#056B4E] font-bold">Kigali (CAT)</span>
-          </div>
+          {/* Right: Clock, Marketplace, Notifications & Account */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Subtle inline clock */}
+            <div className="hidden items-center gap-1.5 pr-1 text-[11px] font-medium text-slate-500 tabular-nums lg:flex">
+              <Clock className="h-3.5 w-3.5 text-slate-400" />
+              <span>{liveTime}</span>
+              <span className="text-slate-400">CAT</span>
+            </div>
 
-          {/* Right: Quick Portals, Notifications & Admin Profile */}
-          <div className="flex items-center space-x-2 self-end md:self-center">
-            
-            {/* Return to the marketplace without changing account permissions */}
+            <span className="hidden h-5 w-px bg-slate-200 lg:block" aria-hidden="true" />
+
+            {/* Return to Marketplace */}
             <button
+              type="button"
               onClick={() => setCurrentPage('home')}
-              className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
+              aria-label="Open customer marketplace"
               title="Switch to Customer Marketplace"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer sm:px-3"
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-[#00A896]" />
-              <span>Marketplace</span>
+              <ShoppingBag className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              <span className="hidden sm:inline">Marketplace</span>
             </button>
 
             {/* Notifications Bell */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setShowNotificationsDropdown(!showNotificationsDropdown)}
-                className="p-2 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-600 transition-colors relative cursor-pointer"
+                aria-label="System notifications"
                 title="System Operational Notifications"
+                className="relative grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="h-4 w-4" />
                 {(pendingOrders.length + shops.filter((s) => s.status === 'Pending').length + pendingWithdrawals.length) > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#F06522] text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white">
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F06522] px-1 text-[9px] font-bold text-white ring-2 ring-white">
                     {pendingOrders.length + shops.filter((s) => s.status === 'Pending').length + pendingWithdrawals.length}
                   </span>
                 )}
@@ -368,312 +443,101 @@ export const AdminControlPage: React.FC = () => {
               {/* Notifications Dropdown */}
               {showNotificationsDropdown && (
                 <>
-                  <div 
-                    className="fixed inset-0 z-40 bg-black/25 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                  <div
+                    className="fixed inset-0 z-40 bg-slate-950/20 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
                     onClick={() => setShowNotificationsDropdown(false)}
                   />
-                  <div 
-                    className="fixed sm:absolute inset-x-2 sm:inset-x-auto sm:right-0 top-16 sm:top-full sm:mt-2 w-auto sm:w-80 bg-white rounded-2xl shadow-xl border border-gray-100 p-3.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs"
+                  <div
+                    className="fixed inset-x-3 top-20 z-50 w-auto rounded-2xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl animate-in fade-in zoom-in-95 duration-100 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80"
                     onClick={() => setShowNotificationsDropdown(false)}
                   >
-                  <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-                    <span className="font-extrabold text-gray-900">System Tasks</span>
-                    <span className="text-[10px] text-gray-400">Live Queue</span>
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <span className="font-bold text-slate-900">System Tasks</span>
+                      <span className="text-[10px] font-medium text-slate-400">Live Queue</span>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2">
+                      <button
+                        onClick={() => setActiveTab('orders')}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-xl p-2 text-left transition hover:bg-slate-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <ShoppingBag className="h-3.5 w-3.5 text-blue-600" />
+                          <span className="font-semibold text-slate-800">Pending Orders</span>
+                        </div>
+                        <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                          {pendingOrders.length}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setActiveTab('shops');
+                          setShopSubTab('pending');
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-xl p-2 text-left transition hover:bg-slate-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Store className="h-3.5 w-3.5 text-amber-600" />
+                          <span className="font-semibold text-slate-800">Shop Requests</span>
+                        </div>
+                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          {shops.filter((s) => s.status === 'Pending').length}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setActiveTab('riders');
+                          setRiderSubTab('withdrawals');
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-xl p-2 text-left transition hover:bg-slate-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Bike className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="font-semibold text-slate-800">Rider Payouts</span>
+                        </div>
+                        <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                          {pendingWithdrawals.length}
+                        </span>
+                      </button>
+                    </div>
                   </div>
-
-                  <div className="py-2 space-y-2">
-                    <button
-                      onClick={() => setActiveTab('orders')}
-                      className="w-full text-left p-2 rounded-xl hover:bg-gray-50 flex items-center justify-between cursor-pointer"
-                    >
-                      <div className="flex items-center space-x-2">
-                        <ShoppingBag className="w-3.5 h-3.5 text-blue-600" />
-                        <span className="font-bold text-gray-800">Pending Orders</span>
-                      </div>
-                      <span className="font-black px-1.5 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-800">
-                        {pendingOrders.length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setActiveTab('shops');
-                        setShopSubTab('pending');
-                      }}
-                      className="w-full text-left p-2 rounded-xl hover:bg-gray-50 flex items-center justify-between cursor-pointer"
-                    >
-                      <div className="flex items-center space-x-2">
-                        <Store className="w-3.5 h-3.5 text-amber-600" />
-                        <span className="font-bold text-gray-800">Shop Requests</span>
-                      </div>
-                      <span className="font-black px-1.5 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800">
-                        {shops.filter((s) => s.status === 'Pending').length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setActiveTab('riders');
-                        setRiderSubTab('withdrawals');
-                      }}
-                      className="w-full text-left p-2 rounded-xl hover:bg-gray-50 flex items-center justify-between cursor-pointer"
-                    >
-                      <div className="flex items-center space-x-2">
-                        <Bike className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="font-bold text-gray-800">Rider Payouts</span>
-                      </div>
-                      <span className="font-black px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800">
-                        {pendingWithdrawals.length}
-                      </span>
-                    </button>
-                  </div>
-                </div>
                 </>
               )}
             </div>
 
-            {/* Profile Pill & Logout */}
-            <div className="flex items-center space-x-2 pl-2 border-l border-gray-200">
-              <img
-                src={currentUser?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80'}
-                alt={currentUser?.name || 'Super Admin'}
-                className="w-8 h-8 rounded-full object-cover ring-2 ring-[#056B4E]/30 shrink-0"
-              />
-              <div className="hidden md:block leading-tight text-left">
-                <div className="text-xs font-bold text-gray-900 truncate max-w-[110px]">
-                  {currentUser?.name || 'Jean-Luc Mugenzi'}
+            <span className="h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            {/* Profile & Sign Out */}
+            <div className="flex items-center gap-2">
+              <div className="hidden items-center gap-2 md:flex">
+                <div className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full border border-slate-200 bg-emerald-50 text-[10px] font-bold text-[#056B4E]">
+                  {currentUser?.avatar ? <img src={currentUser.avatar} alt="" className="h-full w-full object-cover" /> : (currentUser?.name || 'A').slice(0, 1).toUpperCase()}
                 </div>
-                <div className="text-[10px] font-black text-[#056B4E] uppercase">
-                  Super Admin
-                </div>
+                <span className="max-w-[110px] truncate text-xs font-semibold text-slate-700">
+                  {currentUser?.name || 'Administrator'}
+                </span>
               </div>
+
               <button
+                type="button"
                 onClick={logoutUser}
-                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                title="Sign Out of Platform"
+                aria-label="Sign out of platform"
+                title="Sign out"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-semibold text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 cursor-pointer sm:px-2.5"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span className="hidden md:inline">Sign out</span>
               </button>
-            </div>
-
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
-        {/* ========================================================
-            LEFT DESKTOP SIDEBAR (Collapsible & Fixed/Sticky on Scroll)
-           ======================================================== */}
-        {isSidebarOpen && (
-          <div className="hidden lg:block lg:col-span-3 space-y-3 transition-all duration-200 sticky top-20 sm:top-[5.5rem] self-start max-h-[calc(100vh-6.5rem)] overflow-y-auto no-scrollbar">
-            <div className="bg-[#0A2E23] rounded-3xl p-5 text-white shadow-md space-y-5">
-              <div className="flex items-center space-x-2.5 pb-2 border-b border-emerald-800/40">
-                <div className="w-8 h-8 rounded-xl bg-[#F06522] text-white flex items-center justify-center font-bold text-sm">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-bold text-sm tracking-tight leading-tight">Master Controller</div>
-                  <div className="text-[10px] text-emerald-200">Rwanda Operations</div>
-                </div>
-              </div>
-
-            <nav className="space-y-1.5 text-xs font-semibold">
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                  activeTab === 'overview'
-                    ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <LayoutDashboard className="w-4 h-4" />
-                <span>Overview & KPIs</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('orders')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                  activeTab === 'orders'
-                    ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5">
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>All Orders & Dispatch</span>
-                </div>
-                {pendingOrders.length > 0 && (
-                  <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">
-                    {pendingOrders.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => setActiveTab('riders')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                  activeTab === 'riders'
-                    ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5">
-                  <Bike className="w-4 h-4" />
-                  <span>Riders & Payouts</span>
-                </div>
-                {(pendingRiderApplications.length > 0 || pendingWithdrawals.length > 0) && (
-                  <span className="bg-[#2DD4BF] text-[#0A2E23] text-[10px] font-black px-1.5 py-0.5 rounded-full">
-                    {pendingRiderApplications.length + pendingWithdrawals.length}
-                  </span>
-                )}
-              </button>
-
-              {/* Shops Nav with Expandable Sub-Navigation */}
-              <div>
-                <button
-                  onClick={() => {
-                    setActiveTab('shops');
-                  }}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                    activeTab === 'shops'
-                      ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                      : 'text-emerald-100 hover:bg-white/10'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5">
-                    <Store className="w-4 h-4" />
-                    <span>Shops & Moderation</span>
-                  </div>
-                  <div className="flex items-center space-x-1.5">
-                    {shops.filter((s) => s.status === 'Pending').length > 0 && (
-                      <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
-                        {shops.filter((s) => s.status === 'Pending').length}
-                      </span>
-                    )}
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${activeTab === 'shops' ? 'rotate-180' : ''}`} />
-                  </div>
-                </button>
-
-                {/* Fixed Side Sub-menu for Shops */}
-                {activeTab === 'shops' && (
-                  <div className="mt-1.5 ml-3 pl-3 border-l-2 border-emerald-600/50 space-y-1 py-1 text-[11px] animate-in fade-in duration-150">
-                    <button
-                      onClick={() => {
-                        setActiveTab('shops');
-                        setShopSubTab('live');
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center justify-between ${
-                        shopSubTab === 'live'
-                          ? 'bg-emerald-800 text-white font-black shadow-xs'
-                          : 'text-emerald-200 hover:text-white hover:bg-emerald-900/40'
-                      }`}
-                    >
-                      <span>Live Stores</span>
-                      <span className="text-[10px] opacity-75 font-mono">
-                        {shops.filter((s) => s.status === 'Active' || s.status === 'Suspended').length}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setActiveTab('shops');
-                        setShopSubTab('pending');
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center justify-between ${
-                        shopSubTab === 'pending'
-                          ? 'bg-emerald-800 text-white font-black shadow-xs'
-                          : 'text-emerald-200 hover:text-white hover:bg-emerald-900/40'
-                      }`}
-                    >
-                      <span>Pending Requests</span>
-                      {shops.filter((s) => s.status === 'Pending').length > 0 && (
-                        <span className="bg-amber-400 text-gray-900 text-[10px] font-black px-1.5 py-0.2 rounded-full animate-pulse">
-                          {shops.filter((s) => s.status === 'Pending').length}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setActiveTab('shops');
-                        setShopSubTab('settlements');
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center justify-between ${
-                        shopSubTab === 'settlements'
-                          ? 'bg-emerald-800 text-white font-black shadow-xs'
-                          : 'text-emerald-200 hover:text-white hover:bg-emerald-900/40'
-                      }`}
-                    >
-                      <span>Audit & Settlements</span>
-                      <span className="text-[10px] opacity-75 font-mono">
-                        {settlementRecords.length}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <button
-                onClick={() => setActiveTab('ads')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                  activeTab === 'ads'
-                    ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <Megaphone className="w-4 h-4" />
-                <span>Ads & Banners</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('staff')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                  activeTab === 'staff'
-                    ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <Users className="w-4 h-4" />
-                <span>Staff & Roles</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('settings')}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                  activeTab === 'settings'
-                    ? 'bg-[#056B4E] text-white font-bold shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
-                }`}
-              >
-                <Settings className="w-4 h-4" />
-                <span>System & Delivery Rules</span>
-              </button>
-            </nav>
-          </div>
-
-          {/* Quick Platform Health Card */}
-          <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-xs text-xs space-y-2">
-            <div className="flex items-center justify-between text-gray-500 font-bold uppercase text-[10px]">
-              <span>System Health</span>
-              <span className="text-emerald-600 font-extrabold">99.98% Up</span>
-            </div>
-            <div className="flex justify-between items-center text-gray-800">
-              <span>Platform GMV:</span>
-              <span className="font-extrabold text-[#056B4E]">{totalPlatformGMV.toLocaleString()} RWF</span>
-            </div>
-            <div className="flex justify-between items-center text-gray-800">
-              <span>Est. Commission:</span>
-              <span className="font-extrabold text-[#F06522]">{totalCommissionEarned.toLocaleString()} RWF</span>
             </div>
           </div>
         </div>
-        )}
+      </header>
 
-        {/* ========================================================
-            RIGHT MAIN CONTENT AREA (Expands to full width when sidebar is collapsed)
-           ======================================================== */}
-        <div className={`${isSidebarOpen ? 'lg:col-span-9' : 'lg:col-span-12'} space-y-6 transition-all duration-200`}>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-5">
+        {/* Main Dashboard Content */}
+        <div className="lg:col-span-12 space-y-6">
           
           {/* ====================================================
               TAB 1: OVERVIEW & KPIS
@@ -681,34 +545,34 @@ export const AdminControlPage: React.FC = () => {
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <div className="flex items-center justify-between">
-                <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
                   Marketplace Overview & Health
                 </h2>
               </div>
 
               {/* 4 Core Top Metric Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-                <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1">
+                <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-1">
                   <span className="text-[11px] sm:text-xs text-gray-500 font-medium">Completed Orders</span>
-                  <div className="text-2xl sm:text-3xl font-black text-[#056B4E]">{completedOrders.length}</div>
+                  <div className="text-2xl sm:text-3xl font-bold text-[#056B4E]">{completedOrders.length}</div>
                   <div className="text-[10px] text-gray-400">Total fulfilled deliveries</div>
                 </div>
 
-                <div className="bg-[#FFF8F4] p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-[#F06522]/20 shadow-xs space-y-1">
+                <div className="bg-[#FFF8F4] p-4 sm:p-5 rounded-2xl sm:rounded-2xl border border-[#F06522]/20 shadow-xs space-y-1">
                   <span className="text-[11px] sm:text-xs text-[#F06522] font-semibold">Pending Orders</span>
-                  <div className="text-2xl sm:text-3xl font-black text-[#F06522]">{pendingOrders.length}</div>
+                  <div className="text-2xl sm:text-3xl font-bold text-[#F06522]">{pendingOrders.length}</div>
                   <div className="text-[10px] text-[#F06522]/80">Awaiting merchant or rider</div>
                 </div>
 
-                <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1">
+                <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-1">
                   <span className="text-[11px] sm:text-xs text-gray-500 font-medium">Live Fleet Riders</span>
-                  <div className="text-2xl sm:text-3xl font-black text-[#00A896]">{liveRiders.length}</div>
+                  <div className="text-2xl sm:text-3xl font-bold text-[#056B4E]">{liveRiders.length}</div>
                   <div className="text-[10px] text-gray-400">{riders.length} total registered</div>
                 </div>
 
-                <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1">
+                <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-1">
                   <span className="text-[11px] sm:text-xs text-gray-500 font-medium">Pending Approvals</span>
-                  <div className="text-2xl sm:text-3xl font-black text-[#7C3AED]">
+                  <div className="text-2xl sm:text-3xl font-bold text-[#7C3AED]">
                     {pendingRiderApplications.length + pendingWithdrawals.length}
                   </div>
                   <div className="text-[10px] text-gray-400">Riders & MoMo payouts</div>
@@ -742,7 +606,7 @@ export const AdminControlPage: React.FC = () => {
               )}
 
               {/* Recent Orders Overview Feed */}
-              <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-4">
+              <div className="bg-white rounded-2xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-gray-900">Live Orders Across Marketplace</h3>
                   <button
@@ -769,7 +633,7 @@ export const AdminControlPage: React.FC = () => {
                           <div className="flex items-center space-x-2">
                             <span className="font-bold text-gray-900">{ord.customerName}</span>
                             <span className="text-gray-400">·</span>
-                            <span className="text-[#00A896] font-semibold">{ord.shopName}</span>
+                            <span className="text-[#056B4E] font-semibold">{ord.shopName}</span>
                           </div>
                           <p className="text-gray-500 text-[11px] truncate max-w-xs">{ord.deliveryAddress}</p>
                         </div>
@@ -805,13 +669,13 @@ export const AdminControlPage: React.FC = () => {
           {activeTab === 'orders' && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
                   Central Order Control Room
                 </h2>
               </div>
 
               {/* Filters & Search */}
-              <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs space-y-3">
+              <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1">
                     <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -844,7 +708,7 @@ export const AdminControlPage: React.FC = () => {
               </div>
 
               {/* Orders Table */}
-              <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-white uppercase text-[10px] font-bold tracking-wider">
@@ -873,10 +737,10 @@ export const AdminControlPage: React.FC = () => {
                             <div className="font-bold text-gray-900">{ord.customerName}</div>
                             <div className="text-[11px] text-gray-400">{ord.customerPhone}</div>
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#00A896]">
+                          <td className="py-3 px-4 font-semibold text-[#056B4E]">
                             {ord.shopName}
                           </td>
-                          <td className="py-3 px-4 font-black text-gray-900">
+                          <td className="py-3 px-4 font-bold text-gray-900">
                             {ord.totalPrice.toLocaleString()} RWF
                           </td>
                           <td className="py-3 px-4">
@@ -939,7 +803,7 @@ export const AdminControlPage: React.FC = () => {
           {activeTab === 'riders' && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
                   Riders Fleet & Wallet Payouts
                 </h2>
               </div>
@@ -967,7 +831,7 @@ export const AdminControlPage: React.FC = () => {
                 >
                   <span>Wallet Withdrawals</span>
                   {pendingWithdrawals.length > 0 && (
-                    <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                    <span className="bg-[#F06522] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">
                       {pendingWithdrawals.length} New
                     </span>
                   )}
@@ -983,7 +847,7 @@ export const AdminControlPage: React.FC = () => {
                 >
                   <span>Pending Onboarding</span>
                   {pendingRiderApplications.length > 0 && (
-                    <span className="bg-[#2DD4BF] text-[#0A2E23] text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                    <span className="bg-[#2DD4BF] text-[#0A2E23] text-[10px] font-bold px-1.5 py-0.2 rounded-full">
                       {pendingRiderApplications.length}
                     </span>
                   )}
@@ -992,7 +856,7 @@ export const AdminControlPage: React.FC = () => {
 
               {/* Sub-tab 1: Active Riders */}
               {riderSubTab === 'active' && (
-                <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-white uppercase text-[10px] font-bold tracking-wider">
@@ -1030,7 +894,7 @@ export const AdminControlPage: React.FC = () => {
                             <td className="py-3 px-4 font-bold text-gray-900">
                               {rider.tripsCount} trips
                             </td>
-                            <td className="py-3 px-4 font-black text-[#056B4E]">
+                            <td className="py-3 px-4 font-bold text-[#056B4E]">
                               {rider.walletBalance.toLocaleString()} RWF
                             </td>
                             <td className="py-3 px-4 text-gray-500">
@@ -1067,7 +931,7 @@ export const AdminControlPage: React.FC = () => {
               {/* Sub-tab 2: Wallet Withdrawals */}
               {riderSubTab === 'withdrawals' && (
                 <div className="space-y-4">
-                  <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+                  <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                     <div className="p-4 bg-gray-50/80 border-b border-gray-100 flex items-center justify-between">
                       <div className="flex items-center space-x-2">
                         <Wallet className="w-4 h-4 text-[#056B4E]" />
@@ -1105,7 +969,7 @@ export const AdminControlPage: React.FC = () => {
 
                           <div className="flex items-center space-x-3 self-start sm:self-center">
                             <div className="text-right">
-                              <div className="font-black text-base text-[#056B4E]">{w.amount.toLocaleString()} RWF</div>
+                              <div className="font-bold text-base text-[#056B4E]">{w.amount.toLocaleString()} RWF</div>
                               <div className="text-[10px] text-gray-400">Net payout</div>
                             </div>
 
@@ -1132,7 +996,7 @@ export const AdminControlPage: React.FC = () => {
                             {w.status === 'Approved' && w.proofUrl && (
                               <button
                                 onClick={() => setProofPreviewUrl(w.proofUrl!)}
-                                className="px-3 py-1.5 bg-[#E6F7F5] text-[#00A896] hover:bg-[#d0f2ee] font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center space-x-1"
+                                className="px-3 py-1.5 bg-[#EAF8F2] text-[#056B4E] hover:bg-[#D1EFE3] font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center space-x-1"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>Payment Proof</span>
@@ -1149,7 +1013,7 @@ export const AdminControlPage: React.FC = () => {
               {/* Sub-tab 3: Pending Onboarding Applications */}
               {riderSubTab === 'applications' && (
                 <div className="space-y-4">
-                  <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+                  <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                     <div className="p-4 bg-gray-50/80 border-b border-gray-100 flex items-center justify-between">
                       <div className="flex items-center space-x-2">
                         <Bike className="w-4 h-4 text-[#056B4E]" />
@@ -1233,12 +1097,12 @@ export const AdminControlPage: React.FC = () => {
               {/* Clean Header (Sub-navigation is now in the fixed sidebar) */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center space-x-3">
-                  <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                  <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
                     {shopSubTab === 'live' && 'Live Stores & Commissions'}
                     {shopSubTab === 'pending' && 'Pending Store Verification Requests'}
                     {shopSubTab === 'settlements' && 'Audit & Settlements Ledger'}
                   </h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#E6F7F5] text-[#00A896] border border-[#00A896]/20">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#EAF8F2] text-[#056B4E] border border-[#056B4E]/20">
                     {shopSubTab === 'live' && `${shops.filter((s) => s.status === 'Active' || s.status === 'Suspended').length} Stores`}
                     {shopSubTab === 'pending' && `${shops.filter((s) => s.status === 'Pending').length} Applicants`}
                     {shopSubTab === 'settlements' && `${settlementRecords.length} Records`}
@@ -1268,10 +1132,10 @@ export const AdminControlPage: React.FC = () => {
 
               {/* Financial & Status KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="bg-white p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs flex items-center justify-between">
+                <div className="bg-white p-4 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Gross Lifetime Earnings</span>
-                    <h3 className="text-xl sm:text-2xl font-black text-gray-900 mt-0.5">
+                    <h3 className="text-xl sm:text-2xl font-bold text-gray-900 mt-0.5">
                       {shops.reduce((acc, s) => acc + (s.totalEarnings || 0), 0).toLocaleString()} <span className="text-xs font-bold text-gray-500">RWF</span>
                     </h3>
                     <p className="text-[10px] text-gray-500 mt-0.5">Processed across all shops</p>
@@ -1281,10 +1145,10 @@ export const AdminControlPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-white p-4 rounded-2xl sm:rounded-3xl border border-rose-100 shadow-xs flex items-center justify-between">
+                <div className="bg-white p-4 rounded-2xl sm:rounded-2xl border border-rose-100 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-rose-600 uppercase tracking-wider">Unremitted Delivery Fees</span>
-                    <h3 className="text-xl sm:text-2xl font-black text-rose-700 mt-0.5">
+                    <h3 className="text-xl sm:text-2xl font-bold text-rose-700 mt-0.5">
                       {shops.reduce((acc, s) => acc + (s.unremittedDeliveryFees || 0), 0).toLocaleString()} <span className="text-xs font-bold text-rose-500">RWF</span>
                     </h3>
                     <p className="text-[10px] text-gray-500 mt-0.5">Held by shops, due to riders</p>
@@ -1294,10 +1158,10 @@ export const AdminControlPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-white p-4 rounded-2xl sm:rounded-3xl border border-amber-100 shadow-xs flex items-center justify-between">
+                <div className="bg-white p-4 rounded-2xl sm:rounded-2xl border border-amber-100 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-amber-600 uppercase tracking-wider">Unpaid Commissions</span>
-                    <h3 className="text-xl sm:text-2xl font-black text-amber-700 mt-0.5">
+                    <h3 className="text-xl sm:text-2xl font-bold text-amber-700 mt-0.5">
                       {shops.reduce((acc, s) => acc + (s.unpaidCommission || 0), 0).toLocaleString()} <span className="text-xs font-bold text-amber-500">RWF</span>
                     </h3>
                     <p className="text-[10px] text-gray-500 mt-0.5">Owed to platform agency</p>
@@ -1307,15 +1171,15 @@ export const AdminControlPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-white p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs flex items-center justify-between">
+                <div className="bg-white p-4 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Pending Applications</span>
-                    <h3 className="text-xl sm:text-2xl font-black text-[#056B4E] mt-0.5">
+                    <h3 className="text-xl sm:text-2xl font-bold text-[#056B4E] mt-0.5">
                       {shops.filter((s) => s.status === 'Pending').length} <span className="text-xs font-bold text-gray-500">Shops</span>
                     </h3>
                     <p className="text-[10px] text-gray-500 mt-0.5">Waiting for document review</p>
                   </div>
-                  <div className="w-10 h-10 rounded-2xl bg-[#E6F7F5] text-[#00A896] flex items-center justify-center font-bold">
+                  <div className="w-10 h-10 rounded-2xl bg-[#EAF8F2] text-[#056B4E] flex items-center justify-center font-bold">
                     <FileCheck className="w-5 h-5" />
                   </div>
                 </div>
@@ -1342,7 +1206,7 @@ export const AdminControlPage: React.FC = () => {
                   SUB-TAB 1: LIVE SHOPS (ACTIVE & SUSPENDED)
                  ========================================================= */}
               {shopSubTab === 'live' && (
-                <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden">
+                <div className="bg-white rounded-2xl sm:rounded-2xl border border-gray-200/80 shadow-xs overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       {/* Consistent System Table Header: Bold & High-Contrast */}
@@ -1373,7 +1237,7 @@ export const AdminControlPage: React.FC = () => {
                             );
                           })
                           .map((shop) => (
-                            <tr key={shop.id} className="hover:bg-[#E6F7F5]/30 transition-colors">
+                            <tr key={shop.id} className="hover:bg-[#EAF8F2]/30 transition-colors">
                               {/* Shop ID & Name */}
                               <td className="py-3.5 px-4">
                                 <div className="flex items-center space-x-3">
@@ -1387,12 +1251,12 @@ export const AdminControlPage: React.FC = () => {
                                       <span className="font-extrabold text-gray-900 text-sm">{shop.name}</span>
                                       {shop.isVerified && (
                                         <span title="Verified Store">
-                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#00A896]" />
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#056B4E]" />
                                         </span>
                                       )}
                                     </div>
                                     <div className="flex items-center space-x-2 text-[10px] text-gray-500 mt-0.5">
-                                      <span className="font-black px-1.5 py-0.2 rounded-md bg-gray-100 text-gray-800 border border-gray-200">
+                                      <span className="font-bold px-1.5 py-0.2 rounded-md bg-gray-100 text-gray-800 border border-gray-200">
                                         {shop.code || 'SHP-' + shop.id.slice(-3).toUpperCase()}
                                       </span>
                                       <span>{shop.category}</span>
@@ -1409,7 +1273,7 @@ export const AdminControlPage: React.FC = () => {
                                   <div className="font-bold text-gray-900">{shop.ownerName || 'Verified Merchant'}</div>
                                   <a
                                     href={`tel:${shop.phone}`}
-                                    className="text-[11px] text-[#00A896] hover:underline font-semibold flex items-center space-x-1"
+                                    className="text-[11px] text-[#056B4E] hover:underline font-semibold flex items-center space-x-1"
                                   >
                                     <Phone className="w-3 h-3" />
                                     <span>{shop.phone}</span>
@@ -1426,12 +1290,12 @@ export const AdminControlPage: React.FC = () => {
                               <td className="py-3.5 px-4">
                                 <div className="space-y-1">
                                   <div className="text-xs font-semibold text-gray-800 flex items-center space-x-1 truncate max-w-[160px]">
-                                    <MapPin className="w-3.5 h-3.5 text-[#00A896] shrink-0" />
+                                    <MapPin className="w-3.5 h-3.5 text-[#056B4E] shrink-0" />
                                     <span className="truncate">{shop.location}</span>
                                   </div>
                                   <button
                                     onClick={() => setSelectedShopForLocation(shop)}
-                                    className="text-[10px] font-bold text-[#00A896] hover:text-[#007A6D] hover:underline cursor-pointer flex items-center space-x-0.5"
+                                    className="text-[10px] font-bold text-[#056B4E] hover:text-[#03523B] hover:underline cursor-pointer flex items-center space-x-0.5"
                                   >
                                     <Navigation className="w-3 h-3" />
                                     <span>View Details & GPS</span>
@@ -1446,10 +1310,10 @@ export const AdminControlPage: React.FC = () => {
                                     setSelectedShopForCommission(shop);
                                     setCustomCommissionRateInput(shop.commissionRate !== undefined ? shop.commissionRate.toString() : deliveryRules.salesCommissionPercent.toString());
                                   }}
-                                  className="group inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-xl bg-gray-50 hover:bg-[#E6F7F5] border border-gray-200 hover:border-[#00A896]/40 transition-all cursor-pointer"
+                                  className="group inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-xl bg-gray-50 hover:bg-[#EAF8F2] border border-gray-200 hover:border-[#056B4E]/40 transition-all cursor-pointer"
                                   title="Click to configure custom commission rate for this shop"
                                 >
-                                  <span className="font-black text-xs text-[#056B4E]">
+                                  <span className="font-bold text-xs text-[#056B4E]">
                                     {shop.commissionRate !== undefined ? `${shop.commissionRate}%` : `${deliveryRules.salesCommissionPercent}%`}
                                   </span>
                                   <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${
@@ -1457,7 +1321,7 @@ export const AdminControlPage: React.FC = () => {
                                   }`}>
                                     {shop.commissionRate !== undefined ? 'Custom' : 'Default'}
                                   </span>
-                                  <Percent className="w-3 h-3 text-gray-400 group-hover:text-[#00A896]" />
+                                  <Percent className="w-3 h-3 text-gray-400 group-hover:text-[#056B4E]" />
                                 </button>
                               </td>
 
@@ -1471,7 +1335,7 @@ export const AdminControlPage: React.FC = () => {
 
                               {/* Unremitted Delivery Fees (Paid to shops, not yet returned to agency for riders) */}
                               <td className="py-3.5 px-4 text-right">
-                                <div className={`font-black text-sm ${
+                                <div className={`font-bold text-sm ${
                                   (shop.unremittedDeliveryFees || 0) > 0 ? 'text-rose-600' : 'text-gray-400'
                                 }`}>
                                   {(shop.unremittedDeliveryFees || 0).toLocaleString()} <span className="text-[10px] font-normal">RWF</span>
@@ -1498,7 +1362,7 @@ export const AdminControlPage: React.FC = () => {
 
                               {/* Unpaid Commission */}
                               <td className="py-3.5 px-4 text-right">
-                                <div className={`font-black text-sm ${
+                                <div className={`font-bold text-sm ${
                                   (shop.unpaidCommission || 0) > 0 ? 'text-amber-600' : 'text-gray-400'
                                 }`}>
                                   {(shop.unpaidCommission || 0).toLocaleString()} <span className="text-[10px] font-normal">RWF</span>
@@ -1525,7 +1389,7 @@ export const AdminControlPage: React.FC = () => {
 
                               {/* Status */}
                               <td className="py-3.5 px-4 text-center">
-                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black inline-flex items-center space-x-1 ${
+                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center space-x-1 ${
                                   shop.status === 'Active'
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-rose-100 text-rose-800'
@@ -1542,7 +1406,7 @@ export const AdminControlPage: React.FC = () => {
                                 <div className="flex items-center justify-end space-x-1.5">
                                   <button
                                     onClick={() => navigateToShop(shop.id)}
-                                    className="p-1.5 bg-gray-100 hover:bg-[#E6F7F5] hover:text-[#00A896] text-gray-700 rounded-lg text-xs transition-colors cursor-pointer"
+                                    className="p-1.5 bg-gray-100 hover:bg-[#EAF8F2] hover:text-[#056B4E] text-gray-700 rounded-lg text-xs transition-colors cursor-pointer"
                                     title="View Shop Public Page"
                                   >
                                     <Eye className="w-3.5 h-3.5" />
@@ -1554,7 +1418,7 @@ export const AdminControlPage: React.FC = () => {
                                       setSelectedShopForCommission(shop);
                                       setCustomCommissionRateInput(shop.commissionRate !== undefined ? shop.commissionRate.toString() : deliveryRules.salesCommissionPercent.toString());
                                     }}
-                                    className="p-1.5 bg-gray-100 hover:bg-[#E6F7F5] hover:text-[#00A896] text-gray-700 rounded-lg text-xs transition-colors cursor-pointer"
+                                    className="p-1.5 bg-gray-100 hover:bg-[#EAF8F2] hover:text-[#056B4E] text-gray-700 rounded-lg text-xs transition-colors cursor-pointer"
                                     title="Set Custom Commission Rate for this Store"
                                   >
                                     <Percent className="w-3.5 h-3.5" />
@@ -1616,7 +1480,7 @@ export const AdminControlPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden">
+                  <div className="bg-white rounded-2xl sm:rounded-2xl border border-gray-200/80 shadow-xs overflow-hidden">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-white uppercase text-[10px] font-bold tracking-wider">
@@ -1661,7 +1525,7 @@ export const AdminControlPage: React.FC = () => {
                                   {/* Owner & Phone */}
                                   <td className="py-3.5 px-4">
                                     <div className="font-bold text-gray-900">{pendingShop.ownerName || 'Applicant'}</div>
-                                    <div className="text-[11px] text-[#00A896] font-semibold">{pendingShop.phone}</div>
+                                    <div className="text-[11px] text-[#056B4E] font-semibold">{pendingShop.phone}</div>
                                     {pendingShop.email && (
                                       <div className="text-[10px] text-gray-400">{pendingShop.email}</div>
                                     )}
@@ -1676,7 +1540,7 @@ export const AdminControlPage: React.FC = () => {
                                   {/* Documents Submitted */}
                                   <td className="py-3.5 px-4">
                                     <div className="flex items-center space-x-1.5">
-                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800 flex items-center space-x-1">
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 flex items-center space-x-1">
                                         <FileText className="w-3 h-3" />
                                         <span>{pendingShop.documents?.length || 4} Official Docs</span>
                                       </span>
@@ -1739,7 +1603,7 @@ export const AdminControlPage: React.FC = () => {
                     <h3 className="font-extrabold text-base text-gray-900">Settlement & Audit Trail Log</h3>
                   </div>
 
-                  <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden">
+                  <div className="bg-white rounded-2xl sm:rounded-2xl border border-gray-200/80 shadow-xs overflow-hidden">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-white uppercase text-[10px] font-bold tracking-wider">
@@ -1769,10 +1633,10 @@ export const AdminControlPage: React.FC = () => {
                                 </td>
                                 <td className="py-3.5 px-4">
                                   <div className="font-bold text-gray-900">{record.shopName}</div>
-                                  <div className="text-[10px] font-black text-[#00A896]">{record.shopCode}</div>
+                                  <div className="text-[10px] font-bold text-[#056B4E]">{record.shopCode}</div>
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                     record.type === 'delivery_fees'
                                       ? 'bg-rose-100 text-rose-800'
                                       : 'bg-amber-100 text-amber-800'
@@ -1781,7 +1645,7 @@ export const AdminControlPage: React.FC = () => {
                                   </span>
                                 </td>
                                 <td className="py-3.5 px-4 text-right">
-                                  <span className="font-black text-sm text-[#056B4E]">
+                                  <span className="font-bold text-sm text-[#056B4E]">
                                     {record.amount.toLocaleString()} RWF
                                   </span>
                                 </td>
@@ -1792,7 +1656,7 @@ export const AdminControlPage: React.FC = () => {
                                   {record.referenceNote || 'Cleared and remitted'}
                                 </td>
                                 <td className="py-3.5 px-4 text-center">
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 flex items-center justify-center space-x-1">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 flex items-center justify-center space-x-1">
                                     <Check className="w-3 h-3 text-emerald-600" />
                                     <span>{record.status}</span>
                                   </span>
@@ -1817,10 +1681,10 @@ export const AdminControlPage: React.FC = () => {
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center space-x-3">
-                  <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                  <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
                     Marketplace Promotional Ads & Banners
                   </h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#E6F7F5] text-[#00A896] border border-[#00A896]/20">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#EAF8F2] text-[#056B4E] border border-[#056B4E]/20">
                     {marketplaceAds.length} Campaigns
                   </span>
                 </div>
@@ -1834,7 +1698,7 @@ export const AdminControlPage: React.FC = () => {
               </div>
 
               {/* Ads Table */}
-              <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-white uppercase text-[10px] font-bold tracking-wider">
@@ -1887,7 +1751,7 @@ export const AdminControlPage: React.FC = () => {
 
                             {/* Engagements / Clicks */}
                             <td className="py-3 px-3.5 text-center">
-                              <div className="font-black text-xs text-[#056B4E] font-mono">
+                              <div className="font-bold text-xs text-[#056B4E] font-mono">
                                 {ad.clicks.toLocaleString()}
                               </div>
                               <div className="text-[10px] text-gray-400">Total Visits</div>
@@ -1907,7 +1771,7 @@ export const AdminControlPage: React.FC = () => {
                             <td className="py-3 px-3.5 text-right">
                               <div className="flex items-center justify-end space-x-1.5">
                                 <button
-                                  onClick={() => toggleMarketplaceAd(ad.id)}
+                                  onClick={async () => { try { await toggleMarketplaceAd(ad.id); } catch (error) { showToast(`Unable to update promotion: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error'); } }}
                                   className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center space-x-1 border ${
                                     ad.active
                                       ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
@@ -1929,7 +1793,7 @@ export const AdminControlPage: React.FC = () => {
                                 </button>
 
                                 <button
-                                  onClick={() => deleteMarketplaceAd(ad.id)}
+                                  onClick={async () => { try { await deleteMarketplaceAd(ad.id); } catch (error) { showToast(`Unable to remove promotion: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error'); } }}
                                   className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-xs transition-colors cursor-pointer border border-rose-200"
                                   title="Permanently Delete Ad Campaign"
                                 >
@@ -1953,7 +1817,7 @@ export const AdminControlPage: React.FC = () => {
           {activeTab === 'staff' && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
                   Platform Staff & Permission Controls
                 </h2>
                 <button
@@ -1965,7 +1829,7 @@ export const AdminControlPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-white uppercase text-[10px] font-bold tracking-wider">
@@ -1986,7 +1850,7 @@ export const AdminControlPage: React.FC = () => {
                             <div className="text-[11px] text-gray-400">{staff.email} · {staff.phone}</div>
                           </td>
                           <td className="py-3 px-4">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F7F5] text-[#00A896] border border-[#00A896]/20">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAF8F2] text-[#056B4E] border border-[#056B4E]/20">
                               {staff.role}
                             </span>
                           </td>
@@ -2002,7 +1866,7 @@ export const AdminControlPage: React.FC = () => {
                                   setStaffToEditPermissions(staff);
                                   setEditPermissionsList(staff.permissions || ['overview', 'orders']);
                                 }}
-                                className="text-[10px] text-[#00A896] hover:underline font-bold ml-1 cursor-pointer"
+                                className="text-[10px] text-[#056B4E] hover:underline font-bold ml-1 cursor-pointer"
                               >
                                 Edit
                               </button>
@@ -2015,7 +1879,7 @@ export const AdminControlPage: React.FC = () => {
                                 : 'bg-rose-100 text-rose-800'
                             }`}>
                               {staff.status === 'Active' ? <Unlock className="w-3 h-3 text-emerald-600" /> : <Lock className="w-3 h-3 text-rose-600" />}
-                              <span>{staff.status === 'Active' ? 'Login Allowed' : 'Login Blocked'}</span>
+                              <span>{staff.status === 'Active' ? 'Active' : 'Inactive'}</span>
                             </span>
                           </td>
                           <td className="py-3 px-4 text-gray-400 text-[11px]">
@@ -2024,15 +1888,15 @@ export const AdminControlPage: React.FC = () => {
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end space-x-1.5">
                               <button
-                                onClick={() => toggleStaffStatus(staff.id)}
+                                onClick={async () => { try { await toggleStaffStatus(staff.id); } catch (error) { showToast(`Unable to update staff record: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error'); } }}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all border ${
                                   staff.status === 'Active'
                                     ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                                     : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                                 }`}
-                                title={staff.status === 'Active' ? 'Block this staff member from continuing to login' : 'Allow this staff member to login'}
+                                title={staff.status === 'Active' ? 'Mark this directory record inactive' : 'Mark this directory record active'}
                               >
-                                {staff.status === 'Active' ? 'Stop Login' : 'Allow Login'}
+                                {staff.status === 'Active' ? 'Deactivate' : 'Activate'}
                               </button>
                             </div>
                           </td>
@@ -2049,241 +1913,489 @@ export const AdminControlPage: React.FC = () => {
               TAB 7: SETTINGS & DELIVERY RULES
              ==================================================== */}
           {activeTab === 'settings' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
-                  System Settings & Rules
-                </h2>
-              </div>
-
-              <form onSubmit={handleSaveRules} className="space-y-6">
-                
-                {/* Section 1: Customer & Shop Support Contacts */}
-                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-4">
-                  <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
-                    <Phone className="w-4 h-4 text-[#00A896]" />
-                    <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                      Customer & Shop Support Helplines
-                    </h3>
+            <div className="space-y-4 sm:space-y-5">
+              {/* Settings Header Card */}
+              <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#056B4E]">
+                      <Settings className="h-3.5 w-3.5" />
+                      Platform configuration
+                    </span>
+                    {hasUnsavedRules && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        Unsaved changes
+                      </span>
+                    )}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        Call Support Hotline
-                      </label>
-                      <div className="relative">
-                        <Phone className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={supportPhone}
-                          onChange={(e) => setSupportPhone(e.target.value)}
-                          placeholder="+250 788 999 000"
-                          className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-medium"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        WhatsApp Official Support
-                      </label>
-                      <div className="relative">
-                        <MessageSquare className="w-3.5 h-3.5 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={supportWhatsapp}
-                          onChange={(e) => setSupportWhatsapp(e.target.value)}
-                          placeholder="+250 788 999 001"
-                          className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-medium"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        Support Email Address
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-3.5 h-3.5 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="email"
-                          value={supportEmail}
-                          onChange={(e) => setSupportEmail(e.target.value)}
-                          placeholder="support@koramarket.rw"
-                          className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-medium"
-                        />
-                      </div>
-                    </div>
+                  <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                    System settings
+                  </h2>
+                  <p className="max-w-2xl text-xs leading-relaxed text-slate-500">
+                    Manage support contacts, default fees, and customer policy links in organized tables. Changes sync to the marketplace database.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700 ring-1 ring-emerald-200">
+                      Commission: {commissionRate || 0}%
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
+                      Base fee: {parsedBaseFee.toLocaleString()} RWF
+                    </span>
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                      configuredSupportCount === 3 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                    }`}>
+                      Support: {configuredSupportCount}/3
+                    </span>
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                      configuredPoliciesCount === 3 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700'
+                    }`}>
+                      Policies: {configuredPoliciesCount}/3
+                    </span>
                   </div>
                 </div>
 
-                {/* Section 2: Commission & Delivery Fee Tariffs */}
-                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-4">
-                  <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
-                    <Bike className="w-4 h-4 text-[#F06522]" />
-                    <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                      Default Commission & Distance Delivery Tariffs
-                    </h3>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        Default Platform Commission (%)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={commissionRate}
-                        onChange={(e) => setCommissionRate(e.target.value)}
-                        placeholder="e.g. 5.0"
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-bold"
-                      />
-                      <span className="text-[10px] text-gray-400 mt-1 block">Applies to shops without custom commission</span>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        Delivery Base Fee (RWF)
-                      </label>
-                      <input
-                        type="number"
-                        value={baseFee}
-                        onChange={(e) => setBaseFee(e.target.value)}
-                        placeholder="e.g. 1500"
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-bold"
-                      />
-                      <span className="text-[10px] text-gray-400 mt-1 block">Base fee for first 1.5 km</span>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        Delivery Fee per Km (RWF)
-                      </label>
-                      <input
-                        type="number"
-                        value={ratePerKm}
-                        onChange={(e) => setRatePerKm(e.target.value)}
-                        placeholder="e.g. 350"
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-bold"
-                      />
-                      <span className="text-[10px] text-gray-400 mt-1 block">Calculated dynamically by GPS distance</span>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">
-                        Rate per Kg Extra (RWF)
-                      </label>
-                      <input
-                        type="number"
-                        value={ratePerKg}
-                        onChange={(e) => setRatePerKg(e.target.value)}
-                        placeholder="e.g. 150"
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-bold"
-                      />
-                      <span className="text-[10px] text-gray-400 mt-1 block">Heavy basket surcharge</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Section 3: Legal Terms, Privacy Policy & Documentation */}
-                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-4">
-                  <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
-                    <FileText className="w-4 h-4 text-purple-600" />
-                    <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                      Legal Documentation, Policy & Terms URLs
-                    </h3>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="font-semibold text-gray-700">Terms & Conditions</label>
-                        {termsUrl && (
-                          <a href={termsUrl} target="_blank" rel="noreferrer" className="text-[10px] text-[#00A896] hover:underline flex items-center space-x-0.5">
-                            <span>Open</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </div>
-                      <input
-                        type="url"
-                        value={termsUrl}
-                        onChange={(e) => setTermsUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] text-[11px]"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="font-semibold text-gray-700">Privacy Policy</label>
-                        {privacyUrl && (
-                          <a href={privacyUrl} target="_blank" rel="noreferrer" className="text-[10px] text-[#00A896] hover:underline flex items-center space-x-0.5">
-                            <span>Open</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </div>
-                      <input
-                        type="url"
-                        value={privacyUrl}
-                        onChange={(e) => setPrivacyUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] text-[11px]"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="font-semibold text-gray-700">Return & Refund Policy</label>
-                        {refundPolicyUrl && (
-                          <a href={refundPolicyUrl} target="_blank" rel="noreferrer" className="text-[10px] text-[#00A896] hover:underline flex items-center space-x-0.5">
-                            <span>Open</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </div>
-                      <input
-                        type="url"
-                        value={refundPolicyUrl}
-                        onChange={(e) => setRefundPolicyUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] text-[11px]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center space-x-3">
+                <div className="flex shrink-0 items-center gap-2">
+                  {hasUnsavedRules && (
+                    <button
+                      type="button"
+                      onClick={handleResetRules}
+                      disabled={isSavingRules}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset
+                    </button>
+                  )}
                   <button
                     type="submit"
-                    className="bg-[#056B4E] hover:bg-[#03523B] text-white font-bold px-6 py-2.5 rounded-xl text-xs transition-all shadow-xs cursor-pointer active:scale-98"
+                    form="admin-platform-settings"
+                    disabled={isSavingRules}
+                    className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#056B4E] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#03523B] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                   >
-                    Save All Platform Rules & Settings
+                    {isSavingRules ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                    {isSavingRules ? 'Saving…' : 'Save changes'}
                   </button>
                 </div>
-              </form>
+              </div>
 
-              {/* Platform Settlement MoMo Setup */}
-              <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-3 text-xs">
-                <h3 className="font-bold text-gray-900 text-sm">Platform Central MoMo Billing Account</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3 bg-gray-50 rounded-2xl">
-                    <span className="text-gray-400 text-[10px] uppercase font-bold">MoMo Pay Code</span>
-                    <div className="font-black text-gray-900 text-sm">182045</div>
+              <form id="admin-platform-settings" onSubmit={handleSaveRules} className="space-y-4 sm:space-y-5">
+                {/* Table 1: Customer & Shop Support Contacts */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-[#056B4E]">
+                        <Phone className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Support contacts</h3>
+                        <p className="text-[11px] text-slate-500">Contact details displayed to customers and merchants on help pages.</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                      {configuredSupportCount} / 3 configured
+                    </span>
                   </div>
-                  <div className="p-3 bg-gray-50 rounded-2xl">
-                    <span className="text-gray-400 text-[10px] uppercase font-bold">Registered Entity</span>
-                    <div className="font-black text-gray-900 text-sm">Kora Marketplace Ltd</div>
-                  </div>
-                  <div className="p-3 bg-gray-50 rounded-2xl">
-                    <span className="text-gray-400 text-[10px] uppercase font-bold">Hotline Support</span>
-                    <div className="font-black text-gray-900 text-sm">{supportPhone || '+250 788 999 000'}</div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-xs">
+                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
+                        <tr>
+                          <th className="w-52 px-4 py-2.5">Channel</th>
+                          <th className="px-3 py-2.5">Purpose</th>
+                          <th className="w-72 px-3 py-2.5">Contact value</th>
+                          <th className="w-28 px-4 py-2.5 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Call support hotline</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Primary phone line for urgent order help</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <Phone className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="text"
+                                value={supportPhone}
+                                onChange={(e) => setSupportPhone(e.target.value)}
+                                placeholder="+250 788 999 000"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              supportPhone.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {supportPhone.trim() ? 'Active' : 'Missing'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">WhatsApp official support</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Chat line for customer and shop inquiries</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <MessageSquare className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-600" />
+                              <input
+                                type="text"
+                                value={supportWhatsapp}
+                                onChange={(e) => setSupportWhatsapp(e.target.value)}
+                                placeholder="+250 788 999 001"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              supportWhatsapp.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {supportWhatsapp.trim() ? 'Active' : 'Missing'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Support email address</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Written tickets, receipts, and partner support</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <Mail className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-500" />
+                              <input
+                                type="email"
+                                value={supportEmail}
+                                onChange={(e) => setSupportEmail(e.target.value)}
+                                placeholder="support@koramarket.rw"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              supportEmail.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {supportEmail.trim() ? 'Active' : 'Missing'}
+                            </span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              </div>
+
+                {/* Table 2: Commission & Delivery Fee Tariffs */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-orange-50 text-[#F06522]">
+                        <Bike className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Commission and delivery fees</h3>
+                        <p className="text-[11px] text-slate-500">Default platform rates used when a shop has no custom commission.</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[10px] font-bold text-orange-700 ring-1 ring-orange-200">
+                      4 pricing rules
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-xs">
+                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
+                        <tr>
+                          <th className="w-56 px-4 py-2.5">Fee rule</th>
+                          <th className="px-3 py-2.5">How it applies</th>
+                          <th className="w-48 px-3 py-2.5">Edit value</th>
+                          <th className="w-32 px-4 py-2.5 text-right">Current rate</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Default platform commission</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Applies to shops without a custom commission rate</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                max="100"
+                                value={commissionRate}
+                                onChange={(e) => setCommissionRate(e.target.value)}
+                                placeholder="e.g. 5.0"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">%</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-extrabold text-[#056B4E]">
+                            {commissionRate || '0'}%
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Delivery base fee</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Base charge covering the first 1.5 km</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="0"
+                                value={baseFee}
+                                onChange={(e) => setBaseFee(e.target.value)}
+                                placeholder="e.g. 1500"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-11 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">RWF</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-extrabold text-slate-800">
+                            {parsedBaseFee.toLocaleString()} RWF
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Delivery fee per km</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Added dynamically by GPS distance beyond 1.5 km</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="0"
+                                value={ratePerKm}
+                                onChange={(e) => setRatePerKm(e.target.value)}
+                                placeholder="e.g. 350"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-11 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">RWF</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-extrabold text-slate-800">
+                            {parsedRatePerKm.toLocaleString()} RWF
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Rate per kg extra</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Surcharge for heavier baskets per kilogram</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="0"
+                                value={ratePerKg}
+                                onChange={(e) => setRatePerKg(e.target.value)}
+                                placeholder="e.g. 150"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-11 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">RWF</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-extrabold text-slate-800">
+                            {parsedRatePerKg.toLocaleString()} RWF
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Live Fee Example Footer */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-[11px] text-slate-600 sm:px-5">
+                    <span>
+                      Quick example for a <strong>3 km</strong> trip with a <strong>2 kg</strong> basket:
+                      {' '}Base ({parsedBaseFee.toLocaleString()}) + 1.5 km ({Math.round(parsedRatePerKm * 1.5).toLocaleString()}) + 2 kg ({Math.round(parsedRatePerKg * 2).toLocaleString()})
+                    </span>
+                    <span className="font-mono font-extrabold text-[#056B4E]">
+                      = {sampleDeliveryFee.toLocaleString()} RWF
+                    </span>
+                  </div>
+                </div>
+
+                {/* Table 3: Legal Terms, Privacy Policy & Documentation */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-700">
+                        <FileText className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Customer policies</h3>
+                        <p className="text-[11px] text-slate-500">Public URLs for terms, privacy, and return/refund policies.</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                      {configuredPoliciesCount} / 3 linked
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-xs">
+                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
+                        <tr>
+                          <th className="w-52 px-4 py-2.5">Policy document</th>
+                          <th className="px-3 py-2.5">Public URL</th>
+                          <th className="w-28 px-3 py-2.5 text-center">Status</th>
+                          <th className="w-28 px-4 py-2.5 text-right">Preview</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Terms & conditions</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="url"
+                              value={termsUrl}
+                              onChange={(e) => setTermsUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              termsUrl.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              {termsUrl.trim() ? 'Linked' : 'Empty'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {termsUrl.trim() ? (
+                              <a
+                                href={termsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#056B4E] transition hover:bg-emerald-50"
+                              >
+                                <span>Open</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-slate-300">—</span>
+                            )}
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Privacy policy</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="url"
+                              value={privacyUrl}
+                              onChange={(e) => setPrivacyUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              privacyUrl.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              {privacyUrl.trim() ? 'Linked' : 'Empty'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {privacyUrl.trim() ? (
+                              <a
+                                href={privacyUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#056B4E] transition hover:bg-emerald-50"
+                              >
+                                <span>Open</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-slate-300">—</span>
+                            )}
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Return & refund policy</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="url"
+                              value={refundPolicyUrl}
+                              onChange={(e) => setRefundPolicyUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              refundPolicyUrl.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              {refundPolicyUrl.trim() ? 'Linked' : 'Empty'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {refundPolicyUrl.trim() ? (
+                              <a
+                                href={refundPolicyUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#056B4E] transition hover:bg-emerald-50"
+                              >
+                                <span>Open</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-slate-300">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Rider application agreement</h3>
+                      <p className="mt-1 text-xs text-slate-600">Upload a PDF riders must open and accept before submitting. Maximum 10 MB.</p>
+                      {deliveryRules.riderAgreementUrl && <a href={deliveryRules.riderAgreementUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#056B4E] hover:underline">View current agreement <ExternalLink className="h-3 w-3" /></a>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input type="file" accept="application/pdf,.pdf" onChange={(event) => setRiderAgreementFile(event.target.files?.[0] || null)} className="max-w-full text-xs" />
+                      <button type="button" disabled={!riderAgreementFile || isUploadingRiderAgreement} onClick={() => void handleUploadRiderAgreement()} className="rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{isUploadingRiderAgreement ? 'Uploading…' : 'Upload agreement'}</button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Save Footer Bar */}
+                <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div className="text-xs text-slate-500">
+                    {hasUnsavedRules ? (
+                      <span className="font-semibold text-amber-700">You have unsaved platform settings. Save to apply them live.</span>
+                    ) : (
+                      <span>All platform settings are saved and synced with the database.</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {hasUnsavedRules && (
+                      <button
+                        type="button"
+                        onClick={handleResetRules}
+                        disabled={isSavingRules}
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-600 transition hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Discard
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={isSavingRules}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#056B4E] px-5 text-xs font-bold text-white shadow-sm transition hover:bg-[#03523B] cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {isSavingRules ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                      {isSavingRules ? 'Saving settings…' : 'Save all settings'}
+                    </button>
+                  </div>
+                </div>
+              </form>
             </div>
           )}
 
@@ -2300,14 +2412,14 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedOrderDetails(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[92vh] overflow-y-auto animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[92vh] overflow-y-auto animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div>
                 <div className="flex items-center space-x-2">
-                  <h3 className="text-base sm:text-lg font-black text-gray-900">
+                  <h3 className="text-base sm:text-lg font-bold text-gray-900">
                     Order #{selectedOrderDetails.orderNumber.replace('#KORA-', '')}
                   </h3>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -2361,9 +2473,9 @@ export const AdminControlPage: React.FC = () => {
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedOrderDetails.deliveryAddress)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-1.5 bg-white border border-gray-200 text-gray-700 hover:text-[#00A896] font-bold rounded-xl flex items-center justify-center space-x-1 text-[11px]"
+                    className="w-full py-1.5 bg-white border border-gray-200 text-gray-700 hover:text-[#056B4E] font-bold rounded-xl flex items-center justify-center space-x-1 text-[11px]"
                   >
-                    <MapPin className="w-3 h-3 text-[#00A896]" />
+                    <MapPin className="w-3 h-3 text-[#056B4E]" />
                     <span>Live Map</span>
                   </a>
                 </div>
@@ -2377,19 +2489,19 @@ export const AdminControlPage: React.FC = () => {
                 </div>
                 <div>
                   <div className="font-extrabold text-gray-900">{selectedOrderDetails.shopName}</div>
-                  <div className="text-[11px] text-gray-600">Musanze Market</div>
+                  <div className="text-[11px] text-gray-600">{shops.find((shop) => shop.id === selectedOrderDetails.shopId)?.location || 'Location not provided'}</div>
                 </div>
                 <div className="space-y-1 pt-1">
                   <a
-                    href="tel:+250788123456"
-                    className="w-full py-1.5 bg-[#00A896] text-white font-bold rounded-xl flex items-center justify-center space-x-1 text-[11px]"
+                    href={`tel:${shops.find((shop) => shop.id === selectedOrderDetails.shopId)?.phone || ''}`}
+                    className="w-full py-1.5 bg-[#056B4E] text-white font-bold rounded-xl flex items-center justify-center space-x-1 text-[11px]"
                   >
                     <Phone className="w-3 h-3" />
-                    <span>Call Shop</span>
+                    <span>{shops.find((shop) => shop.id === selectedOrderDetails.shopId)?.phone ? 'Call Shop' : 'Shop phone not provided'}</span>
                   </a>
                   <button
                     onClick={() => navigateToShop(selectedOrderDetails.shopId)}
-                    className="w-full py-1.5 bg-white border border-gray-200 text-gray-700 hover:text-[#00A896] font-bold rounded-xl flex items-center justify-center space-x-1 text-[11px] cursor-pointer"
+                    className="w-full py-1.5 bg-white border border-gray-200 text-gray-700 hover:text-[#056B4E] font-bold rounded-xl flex items-center justify-center space-x-1 text-[11px] cursor-pointer"
                   >
                     <Store className="w-3 h-3" />
                     <span>Shop Page</span>
@@ -2441,9 +2553,9 @@ export const AdminControlPage: React.FC = () => {
             </div>
 
             {/* MANUAL RIDER ASSIGNMENT SECTION */}
-            <div className="p-3.5 bg-[#E6F7F5]/50 border border-[#00A896]/20 rounded-2xl space-y-2">
+            <div className="p-3.5 bg-[#EAF8F2]/50 border border-[#056B4E]/20 rounded-2xl space-y-2">
               <div className="flex items-center space-x-1.5">
-                <Bike className="w-4 h-4 text-[#00A896]" />
+                <Bike className="w-4 h-4 text-[#056B4E]" />
                 <span className="font-extrabold text-gray-900 text-xs">
                   {selectedOrderDetails.rider ? 'Reassign Order to Another Rider' : 'Manually Assign Order to Live Rider'}
                 </span>
@@ -2452,7 +2564,7 @@ export const AdminControlPage: React.FC = () => {
                 <select
                   value={selectedRiderToAssign}
                   onChange={(e) => setSelectedRiderToAssign(e.target.value)}
-                  className="w-full sm:flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#00A896]"
+                  className="w-full sm:flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#056B4E]"
                 >
                   <option value="">-- Choose available rider --</option>
                   {riders.filter((r) => r.applicationStatus === 'Approved').map((r) => (
@@ -2472,7 +2584,7 @@ export const AdminControlPage: React.FC = () => {
                     setSelectedOrderDetails((prev) => prev ? { ...prev, rider: assigned } : null);
                     setSelectedRiderToAssign('');
                   }}
-                  className="w-full sm:w-auto px-4 py-2 bg-[#00A896] hover:bg-[#028090] text-white font-bold rounded-xl text-xs transition-all cursor-pointer shrink-0"
+                  className="w-full sm:w-auto px-4 py-2 bg-[#056B4E] hover:bg-[#028090] text-white font-bold rounded-xl text-xs transition-all cursor-pointer shrink-0"
                 >
                   Assign Rider
                 </button>
@@ -2494,7 +2606,7 @@ export const AdminControlPage: React.FC = () => {
                     </span>
                   </div>
                 ))}
-                <div className="pt-2 flex justify-between font-black text-gray-900 text-xs">
+                <div className="pt-2 flex justify-between font-bold text-gray-900 text-xs">
                   <span>Grand Total (incl. delivery):</span>
                   <span className="text-[#056B4E]">{selectedOrderDetails.totalPrice.toLocaleString()} RWF</span>
                 </div>
@@ -2564,12 +2676,12 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedRiderApplication(null)}
         >
           <section
-            className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl"
+            className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between border-b border-gray-100 pb-4">
               <div>
-                <h2 className="text-lg font-black text-gray-900">{selectedRiderApplication.name}</h2>
+                <h2 className="text-lg font-bold text-gray-900">{selectedRiderApplication.name}</h2>
                 <p className="mt-1 text-xs text-gray-500">
                   {selectedRiderApplication.phone} · {selectedRiderApplication.motorcyclePlate}
                 </p>
@@ -2597,7 +2709,7 @@ export const AdminControlPage: React.FC = () => {
                   className="flex w-full items-center justify-between rounded-xl border border-gray-200 p-3 text-left text-sm font-semibold text-gray-700 hover:bg-gray-50"
                 >
                   <span>{document.type.replaceAll('_', ' ')}</span>
-                  <span className="text-xs font-bold text-[#00A896]">Open secure document</span>
+                  <span className="text-xs font-bold text-[#056B4E]">Open secure document</span>
                 </button>
               ))}
             </div>
@@ -2644,12 +2756,12 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedRiderForDocs(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div>
-                <h3 className="text-base font-black text-gray-900">{selectedRiderForDocs.name}</h3>
+                <h3 className="text-base font-bold text-gray-900">{selectedRiderForDocs.name}</h3>
                 <p className="text-gray-500 text-[11px]">
                   Plate: <strong>{selectedRiderForDocs.motorcyclePlate}</strong> · Phone: {selectedRiderForDocs.phone}
                 </p>
@@ -2728,7 +2840,7 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedWithdrawalToApprove(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -2784,7 +2896,7 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setShowCreateStaffModal(false)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -2905,7 +3017,7 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setShowCreateAdModal(false)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -2927,7 +3039,7 @@ export const AdminControlPage: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. 20% OFF Fresh Musanze Potatoes"
+                  placeholder="Offer headline"
                   value={newAdTitle}
                   onChange={(e) => setNewAdTitle(e.target.value)}
                   className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
@@ -2984,7 +3096,7 @@ export const AdminControlPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => adImageFileInputRef.current?.click()}
-                  className="w-full mb-2 py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#056B4E] border border-[#056B4E]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                  className="w-full mb-2 py-2 px-3 bg-[#EAF8F2] hover:bg-[#D1EFE3] text-[#056B4E] border border-[#056B4E]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>Choose Ad Banner from Device</span>
@@ -3049,7 +3161,7 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setProofPreviewUrl(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-lg w-full p-4 shadow-2xl space-y-3"
+            className="bg-white rounded-2xl max-w-lg w-full p-4 shadow-2xl space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
@@ -3080,16 +3192,16 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedShopForLocation(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center space-x-2">
-                <div className="w-8 h-8 rounded-xl bg-[#E6F7F5] text-[#00A896] flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-xl bg-[#EAF8F2] text-[#056B4E] flex items-center justify-center font-bold">
                   <MapPin className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-gray-900">{selectedShopForLocation.name}</h3>
+                  <h3 className="text-base font-bold text-gray-900">{selectedShopForLocation.name}</h3>
                   <span className="text-[11px] text-gray-400 font-bold">
                     {selectedShopForLocation.code || 'SHP-' + selectedShopForLocation.id.slice(-3).toUpperCase()} · Location Details
                   </span>
@@ -3120,13 +3232,13 @@ export const AdminControlPage: React.FC = () => {
                 <div className="p-3 bg-gray-50 rounded-2xl">
                   <span className="text-[10px] font-extrabold text-gray-400 uppercase">Sector</span>
                   <div className="font-bold text-gray-900 mt-0.5">
-                    {selectedShopForLocation.locationDetails?.sector || 'Muhoza / Remera'}
+                    {selectedShopForLocation.locationDetails?.sector || 'Not provided'}
                   </div>
                 </div>
                 <div className="p-3 bg-gray-50 rounded-2xl">
                   <span className="text-[10px] font-extrabold text-gray-400 uppercase">Cell</span>
                   <div className="font-bold text-gray-900 mt-0.5">
-                    {selectedShopForLocation.locationDetails?.cell || 'Kigombe'}
+                    {selectedShopForLocation.locationDetails?.cell || 'Not provided'}
                   </div>
                 </div>
               </div>
@@ -3187,7 +3299,7 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedShopForSettle(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -3198,7 +3310,7 @@ export const AdminControlPage: React.FC = () => {
                   <Receipt className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-gray-900">
+                  <h3 className="text-base font-bold text-gray-900">
                     {selectedShopForSettle.type === 'delivery_fees' ? 'Settle Delivery Fees' : 'Settle Platform Commission'}
                   </h3>
                   <p className="text-gray-400 text-[11px]">Audit Settlement & Clear Balance</p>
@@ -3216,7 +3328,7 @@ export const AdminControlPage: React.FC = () => {
               </div>
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 font-semibold">Shop ID:</span>
-                <span className="font-mono font-bold text-[#00A896]">{selectedShopForSettle.shop.code || selectedShopForSettle.shop.id}</span>
+                <span className="font-mono font-bold text-[#056B4E]">{selectedShopForSettle.shop.code || selectedShopForSettle.shop.id}</span>
               </div>
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 font-semibold">Settlement Category:</span>
@@ -3226,7 +3338,7 @@ export const AdminControlPage: React.FC = () => {
               </div>
               <div className="border-t border-gray-200 pt-2 flex justify-between items-center">
                 <span className="text-xs font-bold text-gray-700">Amount Being Settled:</span>
-                <span className="text-lg font-black text-[#056B4E]">
+                <span className="text-lg font-bold text-[#056B4E]">
                   {selectedShopForSettle.amount.toLocaleString()} RWF
                 </span>
               </div>
@@ -3258,14 +3370,15 @@ export const AdminControlPage: React.FC = () => {
               </button>
               <button
                 onClick={() => {
-                  settleShopBalance(
+                  void settleShopBalance(
                     selectedShopForSettle.shop.id,
                     selectedShopForSettle.type,
                     selectedShopForSettle.amount,
                     settleNote
-                  );
-                  setSelectedShopForSettle(null);
-                  setSettleNote('');
+                  ).then(() => {
+                    setSelectedShopForSettle(null);
+                    setSettleNote('');
+                  }).catch((error) => showToast(`Unable to record settlement: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error'));
                 }}
                 className="flex-1 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-xs cursor-pointer flex items-center justify-center space-x-1.5"
               >
@@ -3286,7 +3399,7 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedShopForDocs(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[92vh] overflow-y-auto animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 max-h-[92vh] overflow-y-auto animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -3298,8 +3411,8 @@ export const AdminControlPage: React.FC = () => {
                 />
                 <div>
                   <div className="flex items-center space-x-2">
-                    <h3 className="text-base font-black text-gray-900">{selectedShopForDocs.name}</h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                    <h3 className="text-base font-bold text-gray-900">{selectedShopForDocs.name}</h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
                       Pending Application
                     </span>
                   </div>
@@ -3320,7 +3433,7 @@ export const AdminControlPage: React.FC = () => {
                 <div className="font-extrabold text-gray-900 mt-0.5">{selectedShopForDocs.location}</div>
               </div>
               <div className="p-3 bg-gray-50 rounded-2xl">
-                <span className="text-[10px] font-bold text-gray-400 uppercase">MoMo Merchant Code</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase">MoMo Pay Code</span>
                 <div className="font-mono font-extrabold text-gray-900 mt-0.5">Private payout details</div>
               </div>
               <div className="p-3 bg-gray-50 rounded-2xl">
@@ -3353,7 +3466,7 @@ export const AdminControlPage: React.FC = () => {
                     </div>
                     <button
                       onClick={() => window.open(doc.fileUrl, '_blank', 'noopener,noreferrer')}
-                      className="px-2.5 py-1 bg-gray-100 hover:bg-[#E6F7F5] hover:text-[#00A896] text-gray-700 font-bold rounded-lg text-[10px] transition-colors cursor-pointer shrink-0"
+                      className="px-2.5 py-1 bg-gray-100 hover:bg-[#EAF8F2] hover:text-[#056B4E] text-gray-700 font-bold rounded-lg text-[10px] transition-colors cursor-pointer shrink-0"
                     >
                       View
                     </button>
@@ -3409,12 +3522,12 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setRejectingShop(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center space-x-2 text-rose-600 pb-2 border-b border-gray-100">
               <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h3 className="text-base font-black text-gray-900">Reject Application: {rejectingShop.name}</h3>
+              <h3 className="text-base font-bold text-gray-900">Reject Application: {rejectingShop.name}</h3>
             </div>
 
             <p className="text-gray-600 text-xs">
@@ -3468,12 +3581,12 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setShopToDelete(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center space-x-2 text-rose-600 pb-2 border-b border-gray-100">
               <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h3 className="text-base font-black text-gray-900">Delete Shop Permanently</h3>
+              <h3 className="text-base font-bold text-gray-900">Delete Shop Permanently</h3>
             </div>
 
             <p className="text-gray-600 text-xs leading-relaxed">
@@ -3511,13 +3624,13 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setSelectedShopForCommission(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center space-x-2">
                 <Percent className="w-5 h-5 text-[#056B4E]" />
-                <h3 className="text-base font-black text-gray-900">Custom Commission Rate</h3>
+                <h3 className="text-base font-bold text-gray-900">Custom Commission Rate</h3>
               </div>
               <button
                 onClick={() => setSelectedShopForCommission(null)}
@@ -3547,7 +3660,7 @@ export const AdminControlPage: React.FC = () => {
                   value={customCommissionRateInput}
                   onChange={(e) => setCustomCommissionRateInput(e.target.value)}
                   placeholder="e.g. 7.5"
-                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-black text-[#056B4E] outline-none focus:border-[#056B4E]"
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-[#056B4E] outline-none focus:border-[#056B4E]"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-gray-400">%</span>
               </div>
@@ -3575,8 +3688,7 @@ export const AdminControlPage: React.FC = () => {
                     showToast('Please enter a valid commission percentage', 'error');
                     return;
                   }
-                  updateShopCommission(selectedShopForCommission.id, rateNum);
-                  setSelectedShopForCommission(null);
+                  void updateShopCommission(selectedShopForCommission.id, rateNum).then(() => setSelectedShopForCommission(null)).catch((error) => showToast(`Unable to save commission: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error'));
                 }}
                 className="flex-1 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
               >
@@ -3596,13 +3708,13 @@ export const AdminControlPage: React.FC = () => {
           onClick={() => setStaffToEditPermissions(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center space-x-2">
                 <ShieldCheck className="w-5 h-5 text-[#056B4E]" />
-                <h3 className="text-base font-black text-gray-900">Manage Staff Feature Access</h3>
+                <h3 className="text-base font-bold text-gray-900">Manage Staff Feature Access</h3>
               </div>
               <button
                 onClick={() => setStaffToEditPermissions(null)}
@@ -3661,8 +3773,7 @@ export const AdminControlPage: React.FC = () => {
               </button>
               <button
                 onClick={() => {
-                  updateStaffPermissions(staffToEditPermissions.id, editPermissionsList);
-                  setStaffToEditPermissions(null);
+                  void updateStaffPermissions(staffToEditPermissions.id, editPermissionsList).then(() => setStaffToEditPermissions(null)).catch((error) => showToast(`Unable to save staff permissions: ${error instanceof Error ? error.message : 'Unexpected error.'}`, 'error'));
                 }}
                 className="flex-1 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
               >
@@ -3677,8 +3788,8 @@ export const AdminControlPage: React.FC = () => {
           SUPER ADMIN MOBILE BOTTOM NAVIGATION DOCK
           Fixed to bottom on phones/tablets (`lg:hidden`) for 1-hand thumb access!
          ======================================================== */}
-      <nav aria-label="Super Admin Navigation" className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200/80 px-2 py-1.5 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] lg:hidden">
-        <div className="flex items-center justify-around max-w-md mx-auto">
+      <nav aria-label="Super Admin Navigation" className="fixed bottom-3 left-1/2 z-40 w-[min(96vw,780px)] -translate-x-1/2 rounded-2xl border border-slate-200/90 bg-white/95 px-2 py-2 shadow-[0_12px_45px_rgba(15,23,42,0.18)] backdrop-blur-xl sm:bottom-5 sm:px-3">
+        <div className="flex items-center justify-around gap-1">
           {/* Overview */}
           <button
             onClick={() => {
@@ -3712,7 +3823,7 @@ export const AdminControlPage: React.FC = () => {
             <div className="relative">
               <ShoppingBag className={`w-5 h-5 transition-transform ${activeTab === 'orders' ? 'scale-110 text-[#056B4E]' : ''}`} />
               {pendingOrders.length > 0 && (
-                <span className="absolute -top-1.5 -right-2 bg-[#F06522] text-white text-[9px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-2 bg-[#F06522] text-white text-[9px] font-bold rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center">
                   {pendingOrders.length}
                 </span>
               )}
@@ -3736,7 +3847,7 @@ export const AdminControlPage: React.FC = () => {
             <div className="relative">
               <Bike className={`w-5 h-5 transition-transform ${activeTab === 'riders' ? 'scale-110 text-[#056B4E]' : ''}`} />
               {(pendingRiderApplications.length > 0 || pendingWithdrawals.length > 0) && (
-                <span className="absolute -top-1.5 -right-2 bg-[#2DD4BF] text-[#0A2E23] text-[9px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-2 bg-[#2DD4BF] text-[#0A2E23] text-[9px] font-bold rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center">
                   {pendingRiderApplications.length + pendingWithdrawals.length}
                 </span>
               )}
@@ -3779,11 +3890,11 @@ export const AdminControlPage: React.FC = () => {
       {/* Mobile "More" Drawer for Ads, Staff, Settings */}
       {showMoreMobileMenu && (
         <div 
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end lg:hidden animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 px-2 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setShowMoreMobileMenu(false)}
         >
           <div 
-            className="w-full bg-white rounded-t-3xl p-5 shadow-2xl space-y-3 animate-in slide-in-from-bottom duration-200"
+            className="w-full max-w-2xl space-y-3 rounded-t-3xl bg-white p-5 shadow-2xl animate-in slide-in-from-bottom duration-200 sm:mb-4 sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">

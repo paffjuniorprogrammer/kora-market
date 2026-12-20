@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, Bike, ShieldCheck, MapPin, Phone, User, Navigation } from 'lucide-react';
+import { colorSwatch } from '../lib/product';
+import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, Bike, ShieldCheck, MapPin, Navigation } from 'lucide-react';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -18,7 +19,8 @@ export const CartDrawer: React.FC = () => {
     openLoginModal,
     showToast,
     shops,
-    setCurrentPage
+    setCurrentPage,
+    visitorCoordinates
   } = useMarketplace();
 
   const [isCheckingOut, setIsCheckingOut] = useState(false);
@@ -45,10 +47,10 @@ export const CartDrawer: React.FC = () => {
       (error) => {
         setLocating(false);
         setLocationError(error.code === error.PERMISSION_DENIED
-          ? 'Location permission is blocked. Allow location for this site in browser settings, then try again.'
+        ? 'Location access is off. You can enter the delivery address below and place the order without GPS.'
           : error.code === error.POSITION_UNAVAILABLE
-            ? 'Your phone could not get a GPS fix. Turn on Location and try again.'
-            : 'Location timed out. Move somewhere with a clearer GPS signal and try again.');
+            ? 'We could not get a GPS fix. Enter the delivery address below, or retry GPS.'
+            : 'GPS took too long. Enter the delivery address below, or retry GPS.');
       },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
     );
@@ -61,6 +63,12 @@ export const CartDrawer: React.FC = () => {
     }
   }, [currentUser]);
 
+  useEffect(() => {
+    if (visitorCoordinates) {
+      setGpsCoords({ lat: visitorCoordinates.latitude, lng: visitorCoordinates.longitude });
+    }
+  }, [visitorCoordinates]);
+
   if (!isCartOpen) return null;
 
   const handleConfirmOrder = async (e: React.FormEvent) => {
@@ -70,12 +78,25 @@ export const CartDrawer: React.FC = () => {
       showToast('Please sign in or create an account to place an order.', 'info');
       return;
     }
-    if (!gpsCoords) {
-      setLocationError('Get your current GPS location before placing the order so the rider can navigate to you.');
+    if (!customerPhone.trim()) {
+      setLocationError('Add a phone number to your profile so the rider can contact you.');
       return;
     }
-    await checkoutCart(customerName, customerPhone, deliveryAddress, deliveryNotes, gpsCoords);
+    await checkoutCart(customerName, customerPhone, deliveryAddress, deliveryNotes, gpsCoords || undefined);
     setIsCheckingOut(false);
+  };
+
+  const handleProceedToCheckout = () => {
+    if (!currentUser) {
+      setIsCheckingOut(false);
+      openLoginModal();
+      showToast('Sign in or create and verify a customer account before checkout.', 'info');
+      return;
+    }
+    setIsCheckingOut(true);
+    // Start GPS from the user's checkout action but keep the form usable
+    // while the browser waits for permission or a location fix.
+    if (!gpsCoords) detectDeliveryLocation();
   };
 
   return (
@@ -148,13 +169,13 @@ export const CartDrawer: React.FC = () => {
 
               {cart.map((item) => (
                 <div 
-                  key={item.product.id}
+                  key={item.cartKey || item.product.id}
                   className="flex items-center justify-between p-3 rounded-2xl border border-gray-100 bg-white hover:border-[#056B4E]/30 transition-all shadow-xs"
                 >
                   <div className="flex items-center space-x-3">
                     <div className="w-12 h-12 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center p-1 shrink-0">
                       <img 
-                        src={item.product.image || undefined} 
+                        src={item.selectedImage || item.product.image || undefined}
                         alt={item.product.name} 
                         className="w-full h-full object-contain"
                       />
@@ -163,8 +184,10 @@ export const CartDrawer: React.FC = () => {
                       <h4 className="text-xs sm:text-sm font-semibold text-gray-900 leading-tight">
                         {item.product.name}
                       </h4>
-                      <p className="text-xs text-[#00A896] font-bold mt-0.5">
-                        {item.price.toLocaleString()} RWF
+                      {item.selectedAttributes && <div className="mt-1 flex flex-wrap gap-1">{Object.entries(item.selectedAttributes).map(([name, value]) => <span key={name} className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-600"><span>{name}</span>{colorSwatch(name, value) && <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-black/15" style={{ backgroundColor: colorSwatch(name, value) || undefined }} />}<strong className="text-gray-800">{value}</strong></span>)}</div>}
+                      {!item.selectedAttributes && (item.selectedSize || item.selectedColor) && <p className="text-[10px] text-gray-500">{[item.selectedSize && `Size ${item.selectedSize}`, item.selectedColor && `Color ${item.selectedColor}`].filter(Boolean).join(' · ')}</p>}
+                      <p className="text-xs text-[#056B4E] font-bold mt-0.5">
+                        {item.price.toLocaleString()} RWF each · {(item.price * item.quantity).toLocaleString()} RWF
                       </p>
                     </div>
                   </div>
@@ -173,7 +196,7 @@ export const CartDrawer: React.FC = () => {
                   <div className="flex items-center space-x-2">
                     <div className="flex items-center bg-gray-100 rounded-lg p-0.5">
                       <button
-                        onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                        onClick={() => updateQuantity(item.cartKey || item.product.id, item.quantity - 1)}
                         className="w-6 h-6 flex items-center justify-center rounded-md text-gray-600 hover:bg-white transition-colors cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
@@ -182,7 +205,7 @@ export const CartDrawer: React.FC = () => {
                         {item.quantity}
                       </span>
                       <button
-                        onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                        onClick={() => updateQuantity(item.cartKey || item.product.id, item.quantity + 1)}
                         className="w-6 h-6 flex items-center justify-center rounded-md text-gray-600 hover:bg-white transition-colors cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
@@ -190,7 +213,7 @@ export const CartDrawer: React.FC = () => {
                     </div>
 
                     <button
-                      onClick={() => removeFromCart(item.product.id)}
+                      onClick={() => removeFromCart(item.cartKey || item.product.id)}
                       className="p-1.5 text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -213,69 +236,62 @@ export const CartDrawer: React.FC = () => {
           ) : (
             /* Checkout Form */
             <form onSubmit={handleConfirmOrder} id="checkout-form" className="space-y-3.5">
-              <div className="bg-[#E6F7F5] p-3.5 rounded-2xl border border-[#00A896]/30 text-xs space-y-1.5">
-                <div className="flex items-center justify-between font-bold text-[#007A6D]">
+              <div className="bg-[#EAF8F2] p-3.5 rounded-2xl border border-[#056B4E]/30 text-xs space-y-1.5">
+                <div className="flex items-center justify-between font-bold text-[#03523B]">
                   <span className="flex items-center space-x-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#00A896]" />
+                    <ShieldCheck className="w-4 h-4 text-[#056B4E]" />
                     <span>Pay Directly via MTN MoMo:</span>
                   </span>
-                  <span className="text-[10px] bg-white px-2 py-0.5 rounded-full border border-[#00A896]/20 font-extrabold text-[#00A896]">
-                    MERCHANT CODE
+                  <span className="text-[10px] bg-white px-2 py-0.5 rounded-full border border-[#056B4E]/20 font-extrabold text-[#056B4E]">
+                    MoMo PAY CODE
                   </span>
                 </div>
                 <p className="text-gray-800 text-xs font-semibold">
-                  Dial: <code className="bg-white px-2 py-0.5 rounded-md font-mono text-[#00A896] border border-[#00A896]/30">*182*8*1*{shops.find(s => s.id === cart[0]?.product.shopId)?.momoCode || '543210'}#</code>
+                  Dial: <code className="bg-white px-2 py-0.5 rounded-md font-mono text-[#056B4E] border border-[#056B4E]/30">{shops.find(s => s.id === cart[0]?.product.shopId)?.momoCode ? `*182*8*1*${shops.find(s => s.id === cart[0]?.product.shopId)?.momoCode}#` : 'Merchant payment details unavailable'}</code>
                 </p>
                 <p className="text-gray-500 text-[11px]">
-                  Name: <strong>{shops.find(s => s.id === cart[0]?.product.shopId)?.momoName || 'FRESH MARKET MUSANZE LTD'}</strong> · Total: <strong>{cartGrandTotal.toLocaleString()} RWF</strong>
+                  Name: <strong>{shops.find(s => s.id === cart[0]?.product.shopId)?.momoName || 'Merchant account not provided'}</strong> · Total: <strong>{cartGrandTotal.toLocaleString()} RWF</strong>
                 </p>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center space-x-1.5">
-                  <User className="w-3.5 h-3.5 text-gray-400" />
-                  <span>Full Name</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center space-x-1.5">
-                  <Phone className="w-3.5 h-3.5 text-gray-400" />
-                  <span>Phone Number (for Rider & MoMo)</span>
-                </label>
-                <input
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="+250 78... or +250 72..."
-                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white"
-                />
+              <div className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-xs">
+                <p className="font-bold text-gray-800">Using your account details</p>
+                <p className="mt-1 text-gray-600">{currentUser?.name || customerName}</p>
+                {currentUser?.phone ? (
+                  <p className="mt-0.5 text-gray-600">{currentUser.phone}</p>
+                ) : (
+                  <label className="mt-2 block font-semibold text-gray-700">
+                    Phone number for rider contact
+                    <input
+                      type="tel"
+                      required
+                      value={customerPhone}
+                      onChange={(event) => setCustomerPhone(event.target.value)}
+                      placeholder="+250 78..."
+                      className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs focus:border-[#056B4E] focus:outline-none"
+                    />
+                  </label>
+                )}
+                <p className="mt-1 text-[10px] text-gray-500">To change these details, update your profile.</p>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center space-x-1.5">
                   <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                  <span>Delivery Address / Sector</span>
+                  <span>Delivery address or location note</span>
                 </label>
                 <button type="button" onClick={detectDeliveryLocation} disabled={locating} className="w-full mb-2 px-3.5 py-2.5 bg-[#EAF8F2] border border-[#056B4E]/20 rounded-xl text-xs font-semibold text-[#056B4E] flex items-center justify-center gap-2 disabled:opacity-60">
                   <Navigation className="w-3.5 h-3.5" />
                   {locating ? 'Getting GPS location...' : gpsCoords ? 'GPS location ready' : 'Use my current GPS location'}
                 </button>
                 {locationError ? <p role="alert" className="text-[11px] text-red-600 mb-2">{locationError}</p> : null}
+                {!gpsCoords && !locationError && <p className="mb-2 text-[11px] text-gray-500">GPS helps the rider find you. You can continue with the address even if location is unavailable.</p>}
                 <input
                   type="text"
                   required
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="e.g. KG 125 St, Kimironko, Gasabo"
+                  placeholder="Street, building, neighborhood, district"
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white"
                 />
               </div>
@@ -310,7 +326,7 @@ export const CartDrawer: React.FC = () => {
               </div>
               <div className="border-t border-gray-200 pt-1.5 flex justify-between text-sm font-bold text-[#0F172A]">
                 <span>Total to pay:</span>
-                <span className="text-[#00A896]">{cartGrandTotal.toLocaleString()} RWF</span>
+                <span className="text-[#056B4E]">{cartGrandTotal.toLocaleString()} RWF</span>
               </div>
             </div>
 
@@ -318,14 +334,14 @@ export const CartDrawer: React.FC = () => {
               <span className="flex items-center gap-2 text-gray-600"><ShieldCheck className="h-4 w-4 text-[#056B4E]" />Payment method</span>
               <span className="font-bold text-gray-800">MTN Mobile Money</span>
             </div>
-            <p className="-mt-1 text-[10px] leading-4 text-gray-500">Pay the shop using its MTN MoMo merchant code at checkout.</p>
+            <p className="-mt-1 text-[10px] leading-4 text-gray-500">Pay the shop using its MTN MoMo Pay code at checkout.</p>
 
             {!isCheckingOut ? (
               <button
-                onClick={() => setIsCheckingOut(true)}
-                className="w-full bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3.5 px-4 rounded-full text-sm transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer active:scale-98"
+                onClick={handleProceedToCheckout}
+                className="w-full bg-[#056B4E] hover:bg-[#03523B] text-white font-bold py-3.5 px-4 rounded-full text-sm transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer active:scale-98"
               >
-                <span>Proceed to Checkout</span>
+                <span>{currentUser ? 'Proceed to Checkout' : 'Sign in to place your order'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
@@ -340,7 +356,7 @@ export const CartDrawer: React.FC = () => {
                 <button
                   type="submit"
                   form="checkout-form"
-                  className="w-2/3 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3 px-4 rounded-full text-xs transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer active:scale-98"
+                  className="w-2/3 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold py-3 px-4 rounded-full text-xs transition-all shadow-md hover:shadow-lg flex items-center justify-center space-x-2 cursor-pointer active:scale-98"
                 >
                   <span>Place Order</span>
                   <ArrowRight className="w-4 h-4" />

@@ -1,18 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import type { ShopApplicationDocument, ShopDocumentType } from '../types';
-import { X } from 'lucide-react';
+import { Navigation, X } from 'lucide-react';
+import { loadGooglePlaces } from '../lib/googlePlaces';
 
 const requiredDocuments: { type: ShopDocumentType; label: string }[] = [
   { type: 'rdb', label: 'Business registration (RDB)' },
   { type: 'tin', label: 'TIN certificate' },
-  { type: 'store_photo', label: 'Storefront photo' },
-  { type: 'momo_proof', label: 'MoMo account proof' },
-  { type: 'license', label: 'Operating license' }
+  { type: 'store_photo', label: 'Storefront photo' }
 ];
 
 const fieldClass =
-  'w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm outline-none focus:border-[#00A896] focus:bg-white';
+  'w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm outline-none focus:border-[#056B4E] focus:bg-white';
 
 export const ShopApplicationModal: React.FC = () => {
   const {
@@ -39,17 +38,37 @@ export const ShopApplicationModal: React.FC = () => {
   const [sector, setSector] = useState('');
   const [cell, setCell] = useState('');
   const [street, setStreet] = useState('');
-  const [landmark, setLandmark] = useState('');
+  const [shopGpsCoordinates, setShopGpsCoordinates] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locatingShop, setLocatingShop] = useState(false);
+  const [shopLocationMessage, setShopLocationMessage] = useState('');
+  const businessSearchRef = useRef<HTMLInputElement>(null);
   const [momoMerchantCode, setMomoMerchantCode] = useState('');
   const [momoAccountName, setMomoAccountName] = useState('');
-  const [documents, setDocuments] = useState<Record<ShopDocumentType, File | null>>({
-    rdb: null,
-    tin: null,
-    store_photo: null,
-    momo_proof: null,
-    license: null
-  });
+  const [documents, setDocuments] = useState<Partial<Record<ShopDocumentType, File | null>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isShopApplicationModalOpen || !businessSearchRef.current || !import.meta.env.VITE_GOOGLE_MAPS_API_KEY) return;
+    let listener: { remove: () => void } | undefined;
+    void loadGooglePlaces().then(() => {
+      const googleMaps = window.google?.maps;
+      if (!googleMaps || !businessSearchRef.current) return;
+      const autocomplete = new googleMaps.places.Autocomplete(businessSearchRef.current, {
+        fields: ['name', 'formatted_address', 'geometry'],
+        componentRestrictions: { country: 'rw' }
+      });
+      listener = autocomplete.addListener('place_changed', () => {
+        const place = autocomplete.getPlace();
+        if (place.name) setName(place.name);
+        if (place.formatted_address) setStreet(place.formatted_address);
+        const point = place.geometry?.location;
+        if (point) setShopGpsCoordinates({ latitude: point.lat(), longitude: point.lng() });
+      });
+    }).catch((error: unknown) => {
+      setShopLocationMessage(error instanceof Error ? error.message : 'Google Business search is unavailable.');
+    });
+    return () => listener?.remove();
+  }, [isShopApplicationModalOpen]);
 
   if (!isShopApplicationModalOpen) return null;
 
@@ -119,9 +138,10 @@ export const ShopApplicationModal: React.FC = () => {
         sector,
         cell,
         street,
-        landmark,
+        landmark: '',
         momoMerchantCode,
         momoAccountName,
+        gpsCoordinates: shopGpsCoordinates,
         documents: applicationDocuments
       });
     } catch (error) {
@@ -135,7 +155,7 @@ export const ShopApplicationModal: React.FC = () => {
     <div className="fixed inset-0 z-[75] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm">
       <section
         aria-labelledby="shop-application-title"
-        className="relative my-auto max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-8"
+        className="relative my-auto max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-8"
       >
         <button
           type="button"
@@ -147,8 +167,8 @@ export const ShopApplicationModal: React.FC = () => {
         </button>
 
         <div className="mb-6 pr-8">
-          <p className="text-xs font-bold uppercase tracking-wider text-[#00A896]">Merchant onboarding</p>
-          <h1 id="shop-application-title" className="mt-1 text-2xl font-black text-gray-900">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#056B4E]">Merchant onboarding</p>
+          <h1 id="shop-application-title" className="mt-1 text-2xl font-bold text-gray-900">
             {hasExistingApplication ? 'Shop application status' : 'Apply to open a shop'}
           </h1>
           <p className="mt-1 text-sm text-gray-500">
@@ -181,15 +201,15 @@ export const ShopApplicationModal: React.FC = () => {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6">
             {!currentUser && (
-              <div className="rounded-2xl border border-[#00A896]/30 bg-[#E6F7F5]/40 p-4 space-y-3">
+              <div className="rounded-2xl border border-[#056B4E]/30 bg-[#EAF8F2]/40 p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#007A6D] uppercase tracking-wide">
+                  <span className="text-xs font-bold text-[#03523B] uppercase tracking-wide">
                     {accountMode === 'signup' ? '1. Owner Account Details (New)' : '1. Sign in to Your Account'}
                   </span>
                   <button
                     type="button"
                     onClick={() => setAccountMode(accountMode === 'signup' ? 'signin' : 'signup')}
-                    className="text-xs text-[#00A896] hover:underline font-bold cursor-pointer"
+                    className="text-xs text-[#056B4E] hover:underline font-bold cursor-pointer"
                   >
                     {accountMode === 'signup' ? 'Already have an account? Sign in' : 'New to Kora? Register here'}
                   </button>
@@ -277,6 +297,51 @@ export const ShopApplicationModal: React.FC = () => {
 
             <div>
               <h2 className="text-sm font-bold text-gray-900">Shop location</h2>
+              <p className="mt-1 text-xs text-gray-500">If you are at the shop, add a GPS pin so customers and riders can find it. You can continue with the written address if GPS is unavailable.</p>
+              <label className="mt-3 block text-xs font-semibold text-gray-700">
+                Find your Google Business Profile
+                <input
+                  ref={businessSearchRef}
+                  type="search"
+                  placeholder="Search the shop name and choose its listing"
+                  className={`${fieldClass} mt-1`}
+                  disabled={!import.meta.env.VITE_GOOGLE_MAPS_API_KEY}
+                />
+                {!import.meta.env.VITE_GOOGLE_MAPS_API_KEY && (
+                  <span className="mt-1 block font-normal text-gray-500">
+                    Add a referrer-restricted Google Places API key to enable search. You can still use the GPS pin or enter the address.
+                  </span>
+                )}
+              </label>
+              <button
+                type="button"
+                disabled={locatingShop}
+                onClick={() => {
+                  setShopLocationMessage('');
+                  if (!navigator.geolocation) {
+                    setShopLocationMessage('This browser does not support GPS location. Enter the shop address below.');
+                    return;
+                  }
+                  setLocatingShop(true);
+                  navigator.geolocation.getCurrentPosition(
+                    ({ coords }) => {
+                      setShopGpsCoordinates({ latitude: coords.latitude, longitude: coords.longitude });
+                      setLocatingShop(false);
+                    },
+                    () => {
+                      setShopLocationMessage('Could not get a GPS fix. You can still submit the written shop address.');
+                      setLocatingShop(false);
+                    },
+                    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
+                  );
+                }}
+                className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#056B4E]/20 bg-[#EAF8F2] px-4 py-2.5 text-sm font-bold text-[#056B4E] disabled:opacity-60"
+              >
+                <Navigation className="h-4 w-4" />
+                {locatingShop ? 'Finding shop location…' : shopGpsCoordinates ? 'Shop GPS pin saved' : 'Use current shop GPS location'}
+              </button>
+              {shopGpsCoordinates && <p className="mt-1 text-xs text-emerald-700">{shopGpsCoordinates.latitude.toFixed(6)}, {shopGpsCoordinates.longitude.toFixed(6)}</p>}
+              {shopLocationMessage && <p role="status" className="mt-1 text-xs text-amber-700">{shopLocationMessage}</p>}
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-semibold text-gray-700">
                   Province
@@ -298,10 +363,6 @@ export const ShopApplicationModal: React.FC = () => {
                   Street / address
                   <input className={`${fieldClass} mt-1`} required value={street} onChange={(event) => setStreet(event.target.value)} />
                 </label>
-                <label className="text-xs font-semibold text-gray-700">
-                  Landmark
-                  <input className={`${fieldClass} mt-1`} required value={landmark} onChange={(event) => setLandmark(event.target.value)} />
-                </label>
               </div>
             </div>
 
@@ -312,7 +373,7 @@ export const ShopApplicationModal: React.FC = () => {
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-semibold text-gray-700">
-                  Merchant code
+                  MoMo Pay code
                   <input className={`${fieldClass} mt-1`} required value={momoMerchantCode} onChange={(event) => setMomoMerchantCode(event.target.value)} />
                 </label>
                 <label className="text-xs font-semibold text-gray-700">
@@ -323,8 +384,8 @@ export const ShopApplicationModal: React.FC = () => {
             </div>
 
             <div>
-              <h2 className="text-sm font-bold text-gray-900">Required documents</h2>
-              <p className="mt-1 text-xs text-gray-500">PDF, JPG, PNG, or WebP; maximum 10 MB per file.</p>
+              <h2 className="text-sm font-bold text-gray-900">Application documents</h2>
+              <p className="mt-1 text-xs text-gray-500">Upload only the business registration, TIN, and storefront photo. PDF, JPG, PNG, or WebP; max 10 MB each.</p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {requiredDocuments.map(({ type, label }) => (
                   <label key={type} className="rounded-xl border border-gray-200 p-3 text-xs font-semibold text-gray-700">
@@ -350,7 +411,7 @@ export const ShopApplicationModal: React.FC = () => {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full rounded-xl bg-[#00A896] py-3 font-bold text-white hover:bg-[#008B7A] disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white hover:bg-[#03523B] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? 'Uploading documents...' : 'Submit application'}
             </button>

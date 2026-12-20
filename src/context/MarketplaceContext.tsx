@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { 
   Shop, 
   Product, 
@@ -17,7 +17,8 @@ import type {
   SettlementRecord,
   ShopApplicationInput,
   RiderApplication,
-  RiderApplicationInput
+  RiderApplicationInput,
+  ProductVariant
 } from '../types';
 import { 
   INITIAL_SHOPS, 
@@ -32,6 +33,8 @@ import {
   INITIAL_SETTLEMENT_RECORDS
 } from '../data/mockData';
 import { getSupabaseClient, supabase } from '../lib/supabase';
+import { getVisitorId } from '../lib/geo';
+import { getProductPrice } from '../lib/product';
 import type { User as SupabaseAuthUser } from '@supabase/supabase-js';
 
 export type ActivePage = 'home' | 'shops' | 'shop-detail' | 'orders' | 'profile' | 'help' | 'seller' | 'admin';
@@ -116,15 +119,21 @@ interface MarketplaceContextType {
   openRiderApplicationModal: () => void;
   closeRiderApplicationModal: () => void;
   submitRiderApplication: (input: RiderApplicationInput) => Promise<void>;
+  uploadRiderAgreement: (file: File) => Promise<void>;
   riderApplications: RiderApplication[];
   refreshMarketplaceData: () => Promise<void>;
   reviewRiderApplication: (applicationId: string, approve: boolean, reason?: string) => Promise<void>;
+  recordShopView: (shopId: string) => void;
+  rateShop: (shopId: string, rating: number, review?: string) => Promise<void>;
+  enableOfferNotifications: () => Promise<void>;
   openRiderApplicationDocument: (storagePath: string) => Promise<void>;
   supabaseConfigured: boolean;
 
-  // Search & Filter & Location
-  selectedLocation: string;
-  setSelectedLocation: (loc: string) => void;
+  // Search & visitor location
+  visitorCoordinates: { latitude: number; longitude: number } | null;
+  nearbyShopOrder: string[];
+  visitorLocationStatus: 'idle' | 'loading' | 'ready' | 'denied' | 'unavailable';
+  requestVisitorLocation: () => void;
   globalSearch: string;
   setGlobalSearch: (q: string) => void;
   activeCategory: string;
@@ -144,7 +153,7 @@ interface MarketplaceContextType {
   cart: CartItem[];
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
-  addToCart: (product: Product, quantity?: number) => void;
+  addToCart: (product: Product, quantity?: number, options?: { size?: string; color?: string; variantId?: string; attributes?: Record<string, string>; image?: string }) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -188,18 +197,19 @@ interface MarketplaceContextType {
   rejectRiderApplication: (riderId: string) => void;
   approveRiderWithdrawal: (withdrawalId: string, proofUrl?: string, transactionRef?: string) => Promise<void>;
   rejectRiderWithdrawal: (withdrawalId: string) => Promise<void>;
-  addStaffMember: (staff: Omit<StaffMember, 'id' | 'createdAt'>) => void;
-  toggleStaffStatus: (id: string) => void;
-  addMarketplaceAd: (ad: Omit<MarketplaceAd, 'id' | 'clicks'>) => void;
-  toggleMarketplaceAd: (id: string) => void;
-  deleteMarketplaceAd: (id: string) => void;
-  updateShopCommission: (shopId: string, commissionRate: number) => void;
-  updateStaffPermissions: (id: string, permissions: string[]) => void;
+  addStaffMember: (staff: Omit<StaffMember, 'id' | 'createdAt'>) => Promise<void>;
+  toggleStaffStatus: (id: string) => Promise<void>;
+  addMarketplaceAd: (ad: Omit<MarketplaceAd, 'id' | 'clicks'>) => Promise<void>;
+  toggleMarketplaceAd: (id: string) => Promise<void>;
+  deleteMarketplaceAd: (id: string) => Promise<void>;
+  recordMarketplaceAdClick: (id: string) => Promise<void>;
+  updateShopCommission: (shopId: string, commissionRate: number) => Promise<void>;
+  updateStaffPermissions: (id: string, permissions: string[]) => Promise<void>;
   togglePauseShop: (shopId: string) => void;
   deleteShop: (shopId: string) => void;
   approveShopApplication: (shopId: string) => Promise<void>;
   rejectShopApplication: (shopId: string, reason: string) => Promise<void>;
-  settleShopBalance: (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => void;
+  settleShopBalance: (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => Promise<void>;
 
   // Toast
   toasts: Toast[];
@@ -211,7 +221,9 @@ const MarketplaceContext = createContext<MarketplaceContextType | undefined>(und
 export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentPage, setCurrentPageRaw] = useState<ActivePage>('home');
   const [selectedShopId, setSelectedShopId] = useState<string>('');
-  const [selectedLocation, setSelectedLocation] = useState<string>('Musanze, Rwanda');
+  const [visitorCoordinates, setVisitorCoordinates] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [nearbyShopOrder, setNearbyShopOrder] = useState<string[]>([]);
+  const [visitorLocationStatus, setVisitorLocationStatus] = useState<'idle' | 'loading' | 'ready' | 'denied' | 'unavailable'>('idle');
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [activeCategory, setActiveCategory] = useState<string>('All');
 
@@ -229,23 +241,68 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [riderApplications, setRiderApplications] = useState<RiderApplication[]>([]);
   const supabaseConfigured = Boolean(supabase);
 
-  const [shops, setShops] = useState<Shop[]>(INITIAL_SHOPS);
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
-  const [wholesaleAccounts, setWholesaleAccounts] = useState<WholesaleAccount[]>(INITIAL_WHOLESALE);
+  const requestVisitorLocation = () => {
+    if (!navigator.geolocation) {
+      setVisitorLocationStatus('unavailable');
+      return;
+    }
+    setVisitorLocationStatus('loading');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const point = { latitude: coords.latitude, longitude: coords.longitude };
+        setVisitorCoordinates(point);
+        if (!supabase) {
+          setVisitorLocationStatus('ready');
+          return;
+        }
+        void Promise.resolve(getSupabaseClient().rpc('get_nearby_verified_shops', {
+          p_latitude: point.latitude,
+          p_longitude: point.longitude
+        })).then(({ data, error }) => {
+          if (error) {
+            console.warn('Server-side nearby shop lookup failed:', error.message);
+          } else {
+            setNearbyShopOrder(((data || []) as { shop_id: string }[]).map((row) => row.shop_id));
+          }
+          setVisitorLocationStatus('ready');
+        }).catch((error: unknown) => {
+          console.warn('Server-side nearby shop lookup failed:', error);
+          setVisitorLocationStatus('ready');
+        });
+      },
+      (error) => setVisitorLocationStatus(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable'),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+    );
+  };
+
+  useEffect(() => {
+    if (currentUser && !visitorCoordinates && visitorLocationStatus === 'idle') {
+      // Keep login immediate; GPS resolves in the background and checkout can
+      // still use a typed address if the browser denies or cannot find GPS.
+      requestVisitorLocation();
+    }
+  }, [currentUser?.id]);
+
+  const [shops, setShops] = useState<Shop[]>(() => supabase ? [] : INITIAL_SHOPS);
+  const [products, setProducts] = useState<Product[]>(() => supabase ? [] : INITIAL_PRODUCTS);
+  const [orders, setOrders] = useState<Order[]>(() => supabase ? [] : INITIAL_ORDERS);
+  const [wholesaleAccounts, setWholesaleAccounts] = useState<WholesaleAccount[]>(() => supabase ? [] : INITIAL_WHOLESALE);
   const [deliveryRules, setDeliveryRules] = useState<DeliveryRuleConfig>(DEFAULT_DELIVERY_CONFIG);
-  const [notifications, setNotifications] = useState<ShopNotification[]>(INITIAL_SHOP_NOTIFICATIONS);
-  const [riders, setRiders] = useState<Rider[]>(INITIAL_RIDERS);
+  const [notifications, setNotifications] = useState<ShopNotification[]>(() => supabase ? [] : INITIAL_SHOP_NOTIFICATIONS);
+  const [riders, setRiders] = useState<Rider[]>(() => supabase ? [] : INITIAL_RIDERS);
   const [riderWithdrawals, setRiderWithdrawals] = useState<RiderWithdrawalRequest[]>([]);
-  const [staffMembers, setStaffMembers] = useState<StaffMember[]>(INITIAL_STAFF_MEMBERS);
-  const [marketplaceAds, setMarketplaceAds] = useState<MarketplaceAd[]>(INITIAL_MARKETPLACE_ADS);
-  const [settlementRecords, setSettlementRecords] = useState<SettlementRecord[]>(INITIAL_SETTLEMENT_RECORDS);
+  const [staffMembers, setStaffMembers] = useState<StaffMember[]>(() => supabase ? [] : INITIAL_STAFF_MEMBERS);
+  const [marketplaceAds, setMarketplaceAds] = useState<MarketplaceAd[]>(() => supabase ? [] : INITIAL_MARKETPLACE_ADS);
+  const [settlementRecords, setSettlementRecords] = useState<SettlementRecord[]>(() => supabase ? [] : INITIAL_SETTLEMENT_RECORDS);
 
   // Cart state
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [uploadPaymentProofModalOrder, setUploadPaymentProofModalOrder] = useState<Order | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const catalogLoads = useRef(new Map<string, Promise<void>>());
+
+  const publicShopColumns = 'id, name, slug, tagline, description, category, image_path, banner_path, province, district, sector, cell, street, landmark, latitude, longitude, status, is_verified, created_at, open_time, close_time, is_open, view_count';
 
   const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
     const id = Math.random().toString(36).substring(2, 9);
@@ -275,10 +332,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const loadAccount = async (authUser: SupabaseAuthUser) => {
     const client = getSupabaseClient();
-    if (!await getAuthenticatedSession(authUser.id)) {
-      throw new Error('Your sign-in session is no longer active. Please sign in again.');
-    }
-
     if (!authUser.email_confirmed_at) {
       await client.auth.signOut();
       throw new Error('Verify your email address before using Kora Market.');
@@ -455,24 +508,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
 
-    // Check email & phone uniqueness before creating an auth account
-    const { data: availability, error: availabilityError } = await client.rpc(
-      'check_account_availability',
-      {
-        p_email: cleanEmail,
-        p_phone: cleanPhone,
-      }
-    );
-
-    if (!availabilityError && availability) {
-      if (availability.email_available === false) {
-        throw new Error('An account with this email already exists. Please sign in instead.');
-      }
-      if (availability.phone_available === false) {
-        throw new Error('This phone number is already registered to another account.');
-      }
-    }
-
     const { data, error } = await client.auth.signUp({
       email: cleanEmail,
       password,
@@ -484,11 +519,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         emailRedirectTo: `${window.location.origin}/`
       }
     });
-    if (error) throw error;
-
-    // Supabase returns an empty identities array when the email is already registered
-    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      throw new Error('An account with this email already exists. Please sign in instead.');
+    if (error) {
+      if (error.code === '23505' || /idx_profiles_unique_(email|phone)/i.test(error.message)) {
+        throw new Error('An account may already use this email or phone number. Try signing in or use different details.');
+      }
+      throw error;
     }
 
     if (data.session && data.user) {
@@ -509,7 +544,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return true;
     }
 
-    showToast('Check your email to verify your account before signing in.', 'info');
+    showToast('If this email can be registered, verification instructions will arrive shortly.', 'info');
     return false;
   };
 
@@ -600,7 +635,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       documents.push({ document_type: document.type, storage_path: storagePath });
     }
 
-    const { data, error } = await client.rpc('submit_shop_application', {
+    const { data, error } = await client.rpc('submit_shop_application_with_location', {
       p_slug: input.slug.trim().toLowerCase(),
       p_name: input.name.trim(),
       p_category: input.category.trim(),
@@ -615,6 +650,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       p_landmark: input.landmark.trim(),
       p_momo_merchant_code: input.momoMerchantCode.trim(),
       p_momo_account_name: input.momoAccountName.trim(),
+      p_latitude: input.gpsCoordinates?.latitude ?? null,
+      p_longitude: input.gpsCoordinates?.longitude ?? null,
       p_documents: documents
     });
 
@@ -739,43 +776,84 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     })));
   };
 
-  const loadMarketplaceCatalog = async (viewer: User | null = currentUser) => {
-    const client = getSupabaseClient();
-    if ((viewer?.role === 'seller' || viewer?.role === 'admin') && !await getAuthenticatedSession(viewer.id)) {
-      throw new Error('Your sign-in session is no longer active. Please sign in again.');
+  const loadAdminPersistentData = async (viewer: User | null = currentUser) => {
+    if (!supabase || viewer?.role !== 'admin') {
+      setStaffMembers([]);
+      setSettlementRecords([]);
+      return;
     }
+    const client = getSupabaseClient();
+    const [staffResult, settlementResult] = await Promise.all([
+      client.from('platform_staff_members').select('id,full_name,email,phone,role,active,permissions,created_at').order('created_at', { ascending: false }),
+      client.from('shop_settlements').select('id,shop_id,shop_name,shop_code,settlement_type,amount_rwf,recorded_by_name,reference_note,created_at').order('created_at', { ascending: false })
+    ]);
+    if (staffResult.error) throw staffResult.error;
+    if (settlementResult.error) throw settlementResult.error;
+    setStaffMembers(((staffResult.data || []) as any[]).map((row) => ({
+      id: row.id, name: row.full_name, email: row.email, phone: row.phone, role: row.role,
+      status: row.active ? 'Active' : 'Inactive', permissions: row.permissions || [],
+      createdAt: new Date(row.created_at).toLocaleDateString('en-GB')
+    })));
+    setSettlementRecords(((settlementResult.data || []) as any[]).map((row) => ({
+      id: row.id, shopId: row.shop_id, shopName: row.shop_name, shopCode: row.shop_code,
+      amount: Number(row.amount_rwf), type: row.settlement_type,
+      settledAt: new Date(row.created_at).toLocaleString('en-GB'),
+      recordedBy: row.recorded_by_name, status: 'Paid', referenceNote: row.reference_note || undefined
+    })));
+  };
 
-    const [shopResult, productResult, costResult, payoutResult] = await Promise.all([
+  const loadMarketplaceCatalog = async (viewer: User | null = currentUser) => {
+    const requestKey = viewer?.id || 'public';
+    const currentLoad = catalogLoads.current.get(requestKey);
+    if (currentLoad) return currentLoad;
+
+    const request = (async () => {
+      const client = getSupabaseClient();
+      const shopColumns = viewer?.role === 'seller' || viewer?.role === 'admin'
+        ? `${publicShopColumns}, phone, email, rejection_reason, commission_rate_percent`
+        : publicShopColumns;
+
+      const [shopResult, reviewResult, productResult, costResult, payoutResult, variantResult, galleryResult, adsResult, settingsResult] = await Promise.all([
       client
         .from('shops')
-        .select('id, name, slug, tagline, description, category, phone, email, image_path, banner_path, province, district, sector, cell, street, landmark, latitude, longitude, status, is_verified, rejection_reason, created_at, open_time, close_time, is_open')
+        .select(shopColumns)
         .order('created_at', { ascending: false }),
+      client.rpc('get_public_shop_review_summary'),
       client
         .from('products')
-        .select('id, shop_id, name, category, description, unit, price_rwf, stock_quantity, image_path, status, discount_percent')
+        .select('id, shop_id, name, category, description, unit, price_rwf, stock_quantity, image_path, status, discount_percent, available_sizes, available_colors')
         .order('created_at', { ascending: false }),
       viewer?.role === 'seller' || viewer?.role === 'admin'
         ? client.from('product_costs').select('product_id, purchase_price_rwf')
         : Promise.resolve({ data: [], error: null }),
       viewer?.role === 'seller' || viewer?.role === 'admin'
         ? client.from('shop_payout_accounts').select('shop_id, merchant_code, account_name, phone')
-        : Promise.resolve({ data: [], error: null })
+        : client.rpc('get_public_shop_payment_details'),
+      client.from('product_variants').select('id,product_id,sku,attributes,price_rwf,stock_quantity,is_available,image_path'),
+      client.from('product_images').select('id,product_id,image_path,sort_order').order('sort_order'),
+      client.from('marketplace_ads').select('id,title,subtitle,badge,image_url,target_type,target_value,active,clicks').order('created_at', { ascending: false }),
+      client.from('platform_settings').select('sales_commission_percent,delivery_base_fee_rwf,rate_per_km_rwf,rate_per_kg_rwf,support_phone,support_whatsapp,support_email,terms_url,rider_agreement_url,privacy_url,refund_policy_url').eq('singleton', true).single()
     ]);
 
     if (shopResult.error) throw shopResult.error;
+    if (reviewResult.error) throw reviewResult.error;
     if (productResult.error) throw productResult.error;
     if (costResult.error) throw costResult.error;
     if (payoutResult.error) throw payoutResult.error;
+    if (variantResult.error) throw variantResult.error;
+    if (galleryResult.error) throw galleryResult.error;
+    if (adsResult.error) throw adsResult.error;
+    if (settingsResult.error) throw settingsResult.error;
 
-    const rows = (shopResult.data || []) as {
+    const rows = (shopResult.data || []) as unknown as {
       id: string;
       name: string;
       slug: string;
       tagline: string | null;
       description: string | null;
       category: string;
-      phone: string | null;
-      email: string | null;
+      phone?: string | null;
+      email?: string | null;
       image_path: string | null;
       banner_path: string | null;
       province: string | null;
@@ -788,12 +866,21 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       longitude: number | null;
       status: 'pending' | 'active' | 'suspended' | 'rejected';
       is_verified: boolean;
-      rejection_reason: string | null;
+      rejection_reason?: string | null;
       created_at: string;
       open_time: string | null;
       close_time: string | null;
       is_open: boolean;
+      view_count: number;
+      commission_rate_percent?: number | null;
     }[];
+    const reviewStats = new Map<string, { total: number; count: number }>();
+    for (const review of (reviewResult.data || []) as { shop_id: string; average_rating: number; review_count: number }[]) {
+      reviewStats.set(review.shop_id, {
+        total: Number(review.average_rating) * Number(review.review_count),
+        count: Number(review.review_count)
+      });
+    }
     const payoutByShop = new Map(
       ((payoutResult.data || []) as {
         shop_id: string;
@@ -810,6 +897,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const shopsById = new Map<string, Shop>();
     const loadedShops: Shop[] = rows.map((row) => {
       const location = [row.sector, row.district, row.province].filter(Boolean).join(', ');
+      const ratings = reviewStats.get(row.id) || { total: 0, count: 0 };
       const shop: Shop = {
         id: row.id,
         name: row.name,
@@ -823,8 +911,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         location: location || row.landmark || row.street || row.district || 'Rwanda',
         district: row.district || '',
         category: row.category,
-        rating: 0,
-        reviewsCount: 0,
+        rating: ratings.count ? ratings.total / ratings.count : 0,
+        reviewsCount: ratings.count,
+        viewCount: Number(row.view_count || 0),
+        commissionRate: row.commission_rate_percent === null ? undefined : Number(row.commission_rate_percent),
         openHours: row.open_time && row.close_time ? `${row.open_time} - ${row.close_time}` : 'Hours not set',
         openTime: row.open_time || undefined,
         closeTime: row.close_time || undefined,
@@ -872,11 +962,32 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       image_path: string | null;
       status: 'enabled' | 'disabled';
       discount_percent: number | null;
+      available_sizes: string[] | null;
+      available_colors: string[] | null;
     }[];
     const productCosts = new Map(
       ((costResult.data || []) as { product_id: string; purchase_price_rwf: number }[])
         .map((cost) => [cost.product_id, Number(cost.purchase_price_rwf)])
     );
+    const variantsByProduct = new Map<string, ProductVariant[]>();
+    for (const row of (variantResult.data || []) as {
+      id: string; product_id: string; sku: string | null; attributes: Record<string, string>;
+      price_rwf: number; stock_quantity: number; is_available: boolean; image_path: string | null;
+    }[]) {
+      const list = variantsByProduct.get(row.product_id) || [];
+      list.push({
+        id: row.id, sku: row.sku || undefined, attributes: row.attributes,
+        price: Number(row.price_rwf), stock: Number(row.stock_quantity), isAvailable: row.is_available,
+        image: imageUrl('product-media', row.image_path)
+      });
+      variantsByProduct.set(row.product_id, list);
+    }
+    const galleriesByProduct = new Map<string, string[]>();
+    for (const image of (galleryResult.data || []) as { product_id: string; image_path: string }[]) {
+      const list = galleriesByProduct.get(image.product_id) || [];
+      list.push(imageUrl('product-media', image.image_path));
+      galleriesByProduct.set(image.product_id, list);
+    }
     const loadedProducts: Product[] = productRows.flatMap((row) => {
       const shop = shopsById.get(row.shop_id);
       if (!shop) return [];
@@ -894,19 +1005,52 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         shopName: shop.name,
         image: imageUrl('product-media', row.image_path),
         status: row.status === 'enabled' ? 'Enabled' : 'Disabled',
-        discount: row.discount_percent === null ? undefined : `${row.discount_percent}%`
+        discount: row.discount_percent === null ? undefined : `${row.discount_percent}%`,
+        sizes: row.available_sizes || [],
+        colors: row.available_colors || [],
+        variants: variantsByProduct.get(row.id) || [],
+        images: galleriesByProduct.get(row.id) || []
       }];
     });
 
     setShops(loadedShops);
     setProducts(loadedProducts);
+    setMarketplaceAds(((adsResult.data || []) as any[]).map((row) => ({
+      id: row.id, title: row.title, subtitle: row.subtitle, badge: row.badge, imageUrl: row.image_url,
+      targetType: row.target_type, targetValue: row.target_value, active: row.active, clicks: Number(row.clicks)
+    })));
+    setDeliveryRules((rules) => ({
+      ...rules,
+      salesCommissionPercent: Number(settingsResult.data.sales_commission_percent),
+      deliveryBaseFee: Number(settingsResult.data.delivery_base_fee_rwf),
+      ratePerKm: Number(settingsResult.data.rate_per_km_rwf),
+      ratePerKg: Number(settingsResult.data.rate_per_kg_rwf),
+      supportPhone: settingsResult.data.support_phone || undefined,
+      supportWhatsapp: settingsResult.data.support_whatsapp || undefined,
+      supportEmail: settingsResult.data.support_email || undefined,
+      termsUrl: settingsResult.data.terms_url || undefined,
+      riderAgreementUrl: settingsResult.data.rider_agreement_url || undefined,
+      privacyUrl: settingsResult.data.privacy_url || undefined,
+      refundPolicyUrl: settingsResult.data.refund_policy_url || undefined
+    }));
     setSelectedShopId((current) => current || (loadedShops[0]?.id ?? ''));
-    setBackendStatus('ready');
+      setBackendStatus('ready');
+    })();
+    catalogLoads.current.set(requestKey, request);
+    try {
+      await request;
+    } finally {
+      if (catalogLoads.current.get(requestKey) === request) catalogLoads.current.delete(requestKey);
+    }
   };
 
   const refreshMarketplaceData = async () => {
     await loadMarketplaceCatalog(currentUser);
-    if (currentUser?.role === 'admin') await loadRiderApplications();
+    if (currentUser?.role === 'admin') {
+      await loadRiderApplications();
+      await loadRiderWithdrawals();
+      await loadAdminPersistentData(currentUser);
+    }
   };
 
   const loadOrders = useCallback(async (viewer: User | null = currentUser) => {
@@ -917,11 +1061,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     try {
       const client = getSupabaseClient();
-      if (!await getAuthenticatedSession(viewer.id)) {
-        setOrders([]);
-        return;
-      }
-
       let query = client
         .from('orders')
         .select(`
@@ -951,6 +1090,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           order_items (
             id,
             product_id,
+            product_variant_id,
+            variant_attributes,
             product_name,
             unit_price_rwf,
             quantity,
@@ -999,19 +1140,17 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             category: 'Item',
             price: Number(itemRow.unit_price_rwf),
             image: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
-            rating: 5,
-            reviewsCount: 1,
             unit: '1 unit',
             inStock: true
           },
           quantity: Number(itemRow.quantity),
-          price: Number(itemRow.unit_price_rwf)
+          price: Number(itemRow.unit_price_rwf),
+          variantId: itemRow.product_variant_id || undefined,
+          selectedAttributes: itemRow.variant_attributes && Object.keys(itemRow.variant_attributes).length ? itemRow.variant_attributes : undefined
         }));
 
-        let proofUrl = undefined;
-        if (row.payment_proof_path) {
-          proofUrl = client.storage.from('order-payment-proofs').getPublicUrl(row.payment_proof_path).data.publicUrl;
-        }
+        // Keep private bucket object paths private; authorized views create short-lived signed URLs.
+        const proofUrl = row.payment_proof_path || undefined;
 
         return {
           id: row.id,
@@ -1035,6 +1174,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           paymentStatus: paymentStatusMap[row.payment_status] || 'Not paid',
           paymentProofUrl: proofUrl,
           completedByCustomer: row.completed_by_customer,
+          notes: row.notes || undefined,
           riderRating: row.rider_rating,
           riderReview: row.rider_review
         };
@@ -1048,6 +1188,58 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const openRiderApplicationModal = () => {
     setIsRiderApplicationModalOpen(true);
+  };
+
+  const recordShopView = (shopId: string) => {
+    if (!supabase) return;
+    void getSupabaseClient().rpc('record_shop_view', {
+      p_shop_id: shopId,
+      p_visitor_id: getVisitorId()
+    }).then(({ error }) => {
+      if (error) console.warn('Shop view could not be recorded:', error.message);
+    });
+  };
+
+  const rateShop = async (shopId: string, rating: number, review = '') => {
+    if (!supabase) throw new Error('Shop ratings are unavailable while the marketplace database is disconnected.');
+    const { error } = await getSupabaseClient().rpc('submit_shop_review', {
+      p_shop_id: shopId,
+      p_visitor_id: getVisitorId(),
+      p_rating: rating,
+      p_review: review.trim() || null
+    });
+    if (error) throw error;
+    await loadMarketplaceCatalog(currentUser);
+    showToast('Thanks. Your shop rating has been saved.');
+  };
+
+  const enableOfferNotifications = async () => {
+    try {
+      const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+      if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+        throw new Error('This browser does not support background notifications.');
+      }
+      if (!publicKey) throw new Error('Offer notifications are not configured yet.');
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Notifications are disabled in browser settings.');
+      const registration = await navigator.serviceWorker.ready;
+      const decodeKey = (value: string) => {
+        const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
+        return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+      };
+      const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: decodeKey(publicKey)
+      });
+      const json = subscription.toJSON();
+      const { error } = await getSupabaseClient().rpc('save_offer_push_subscription', {
+        p_visitor_id: getVisitorId(), p_endpoint: json.endpoint,
+        p_p256dh: json.keys?.p256dh, p_auth_key: json.keys?.auth
+      });
+      if (error) throw error;
+      showToast('Offer notifications are enabled on this device.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not enable offer notifications.', 'error');
+    }
   };
 
   const closeRiderApplicationModal = () => setIsRiderApplicationModalOpen(false);
@@ -1093,10 +1285,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       documents.push({ document_type: document.type, storage_path: storagePath });
     }
 
-    const { data, error } = await client.rpc('submit_rider_application', {
+    const { data, error } = await client.rpc('submit_rider_application_with_agreement', {
       p_motorcycle_plate: input.motorcyclePlate.trim(),
       p_national_id_number: input.nationalIdNumber.trim(),
-      p_documents: documents
+      p_documents: documents,
+      p_agreement_url: input.agreementUrl,
+      p_agreement_accepted: input.agreementAccepted
     });
     if (error) {
       const { error: cleanupError } = await client.storage.from('rider-documents').remove(uploadedPaths);
@@ -1118,6 +1312,27 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
     setIsRiderApplicationModalOpen(false);
     showToast('Rider application submitted. We will notify you after admin review.');
+  };
+
+  const uploadRiderAgreement = async (file: File) => {
+    if (!currentUser || currentUser.role !== 'admin') throw new Error('Only an administrator can upload the rider agreement.');
+    if (file.type !== 'application/pdf') throw new Error('Upload the rider agreement as a PDF file.');
+    if (file.size > 10 * 1024 * 1024) throw new Error('The rider agreement must be 10 MB or smaller.');
+    const client = getSupabaseClient();
+    const path = `agreements/${crypto.randomUUID()}.pdf`;
+    const { error: uploadError } = await client.storage.from('rider-agreements').upload(path, file, {
+      upsert: false,
+      contentType: 'application/pdf'
+    });
+    if (uploadError) throw uploadError;
+    const url = client.storage.from('rider-agreements').getPublicUrl(path).data.publicUrl;
+    const { error } = await client.rpc('set_rider_agreement_url', { p_url: url });
+    if (error) {
+      await client.storage.from('rider-agreements').remove([path]);
+      throw error;
+    }
+    setDeliveryRules((rules) => ({ ...rules, riderAgreementUrl: url }));
+    showToast('Rider agreement uploaded and published.', 'success');
   };
 
   const reviewRiderApplication = async (applicationId: string, approve: boolean, reason?: string) => {
@@ -1193,14 +1408,16 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     void loadMarketplaceCatalog().catch((error: unknown) => {
       setBackendStatus('error');
       console.error('Unable to load marketplace data:', error);
-      showToast('Marketplace data is temporarily unavailable. Please try again shortly.', 'error');
     });
 
     let active = true;
+    let lastHandledUserId: string | null = null;
     const handleSession = async (authUser: SupabaseAuthUser | null) => {
       if (!authUser) {
+        lastHandledUserId = null;
         if (active) {
           setCurrentUser(null);
+          setCurrentPageRaw((page) => page === 'seller' || page === 'admin' ? 'home' : page);
           setProfileCompletionRequired(false);
           setOrders([]);
           setRiderApplications([]);
@@ -1209,6 +1426,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
         return;
       }
+      if (lastHandledUserId === authUser.id) return;
+      lastHandledUserId = authUser.id;
 
       try {
         const account = await loadAccount(authUser);
@@ -1225,6 +1444,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           if (account.user.role === 'admin') {
             await loadRiderApplications();
             await loadRiderWithdrawals();
+            await loadAdminPersistentData(account.user);
           }
         } catch (error) {
           if (!active) return;
@@ -1258,22 +1478,70 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       });
     });
 
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (error) {
-        if (active) {
-          setAuthLoading(false);
-          showToast(`Unable to restore your session: ${error.message}`, 'error');
-        }
-        return;
-      }
-      return handleSession(data.session?.user || null);
-    });
-
     return () => {
       active = false;
       authListener.subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshCatalog = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void loadMarketplaceCatalog(currentUser).catch((error: unknown) => {
+          console.error('Could not refresh live marketplace data:', error);
+        });
+      }, 250);
+    };
+    let channel = client
+      .channel('public-marketplace-catalog')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, refreshCatalog);
+    if (currentUser?.role === 'seller' && currentUser.shopId) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'shops', filter: `id=eq.${currentUser.shopId}` }, refreshCatalog);
+    } else if (currentUser?.role === 'admin') {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'shops' }, refreshCatalog);
+    }
+    channel
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, (payload) => {
+        const product = payload.new as { id?: string; name?: string; discount_percent?: number | null; status?: string };
+        if (!product.id) return;
+        const key = `kora-market-offer-discount-${product.id}`;
+        const discount = product.status === 'enabled' ? Number(product.discount_percent) || 0 : 0;
+        let previous = '';
+        try {
+          previous = localStorage.getItem(key) || '';
+          localStorage.setItem(key, String(discount));
+        } catch {
+          // Continue with a foreground notification if local storage is blocked.
+        }
+        if (!discount || previous === String(discount)) return;
+        const message = `${product.name || 'A product'} is now available with a special offer.`;
+        showToast(message, 'info');
+        if ('Notification' in window && Notification.permission === 'granted') {
+          if ('serviceWorker' in navigator) {
+            void navigator.serviceWorker.getRegistration().then((registration) => {
+              if (registration) {
+                void registration.showNotification('New offer on Kora Market', { body: message, icon: '/pwa-icon.svg', badge: '/pwa-icon.svg' });
+              } else {
+                new Notification('New offer on Kora Market', { body: message, icon: '/pwa-icon.svg' });
+              }
+            });
+          } else {
+            void new Notification('New offer on Kora Market', { body: message, icon: '/pwa-icon.svg' });
+          }
+        }
+      })
+      .subscribe();
+    window.addEventListener('focus', refreshCatalog);
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      window.removeEventListener('focus', refreshCatalog);
+      void client.removeChannel(channel);
+    };
+  }, [currentUser?.id, currentUser?.role]);
 
   // Navigation Guard
   const setCurrentPage = (page: ActivePage) => {
@@ -1308,41 +1576,72 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Cart operations
-  const addToCart = (product: Product, quantity = 1) => {
+  const addToCart = (product: Product, quantity = 1, options: { size?: string; color?: string; variantId?: string; attributes?: Record<string, string>; image?: string } = {}) => {
     if (cart.length > 0 && cart.some((item) => item.product.shopId !== product.shopId)) {
       showToast('An order can only contain items from one shop. Complete or clear your current cart before shopping at another shop.', 'info');
       return;
     }
 
+    const selectedVariant = product.variants?.find((variant) => variant.id === options.variantId);
+    if ((product.variants?.length || 0) > 0 && !selectedVariant) {
+      showToast('Choose an available product variation before adding it to your cart.', 'error');
+      return;
+    }
+    const availableStock = selectedVariant ? selectedVariant.stock : product.stock;
+    if (selectedVariant && (!selectedVariant.isAvailable || selectedVariant.stock < 1)) {
+      showToast('This product variation is currently unavailable.', 'error');
+      return;
+    }
+    const attributes = selectedVariant?.attributes || options.attributes || {};
+    const optionKey = Object.entries(attributes).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}:${value}`).join('|');
+    const cartKey = `${product.id}::${options.variantId || optionKey || `${options.size || ''}:${options.color || ''}`}`;
+    const currentItem = cart.find((item) => item.cartKey === cartKey);
+    if ((currentItem?.quantity || 0) + quantity > availableStock) {
+      showToast(`Only ${availableStock} available for this option.`, 'error');
+      return;
+    }
     setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
+      const existing = prev.find((item) => item.cartKey === cartKey);
+      const nextQuantity = (existing?.quantity || 0) + quantity;
+      if (nextQuantity > availableStock) return prev;
       if (existing) {
         return prev.map((item) =>
-          item.product.id === product.id
+          item.cartKey === cartKey
             ? { ...item, quantity: item.quantity + quantity }
             : item
         );
       }
-      return [...prev, { product, quantity, price: product.price }];
+      return [...prev, {
+        product, quantity, price: getProductPrice(product, selectedVariant?.price ?? product.price),
+        selectedSize: options.size, selectedColor: options.color, cartKey,
+        variantId: selectedVariant?.id, selectedAttributes: Object.keys(attributes).length ? attributes : undefined,
+        selectedImage: options.image || selectedVariant?.image || product.image
+      }];
     });
-    showToast(`Added ${product.name} to cart`);
+    showToast(`Added ${product.name}${Object.values(attributes).length ? ` (${Object.values(attributes).join(' / ')})` : ''} to cart`);
   };
 
-  const removeFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId));
+  const removeFromCart = (cartKey: string) => {
+    setCart((prev) => prev.filter((item) => (item.cartKey || item.product.id) !== cartKey));
     showToast('Item removed from cart', 'info');
   };
 
-  const updateQuantity = (productId: string, quantity: number) => {
+  const updateQuantity = (cartKey: string, quantity: number) => {
     if (quantity <= 0) {
-      removeFromCart(productId);
+      removeFromCart(cartKey);
       return;
     }
-    setCart((prev) =>
-      prev.map((item) =>
-        item.product.id === productId ? { ...item, quantity } : item
-      )
-    );
+    const target = cart.find((item) => (item.cartKey || item.product.id) === cartKey);
+    const stock = target?.variantId
+      ? target.product.variants?.find((variant) => variant.id === target.variantId)?.stock ?? target.product.stock
+      : target?.product.stock;
+    if (stock !== undefined && quantity > stock) {
+      showToast(`Only ${stock} available for this option.`, 'error');
+      return;
+    }
+    setCart((prev) => prev.map((item) =>
+      (item.cartKey || item.product.id) === cartKey ? { ...item, quantity } : item
+    ));
   };
 
   const clearCart = () => {
@@ -1358,7 +1657,20 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const checkoutCart = async (customerName: string, phone: string, address: string, notes?: string, gpsCoords?: { lat: number; lng: number }): Promise<Order | null> => {
     if (!currentUser) {
       openLoginModal();
-      showToast('Please sign in or create an account to place an order.', 'info');
+      showToast('Sign in or create an account to place an order.', 'info');
+      return null;
+    }
+
+    const activeSession = await getAuthenticatedSession(currentUser.id);
+    if (!activeSession) {
+      setCurrentUser(null);
+      openLoginModal();
+      showToast('Your sign-in session has expired. Sign in again before placing an order.', 'info');
+      return null;
+    }
+    if (!activeSession.user.email_confirmed_at) {
+      openLoginModal();
+      showToast('Verify your email address before placing an order.', 'info');
       return null;
     }
 
@@ -1386,10 +1698,22 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (supabase) {
       try {
         const client = getSupabaseClient();
-        const itemsPayload = cart.map((item) => ({
-          product_id: item.product.id,
-          quantity: item.quantity
-        }));
+        const checkoutItems = new Map<string, { product_id: string; variant_id: string | null; quantity: number }>();
+        for (const item of cart) {
+          const key = `${item.product.id}::${item.variantId || 'product'}`;
+          const existing = checkoutItems.get(key);
+          checkoutItems.set(key, {
+            product_id: item.product.id,
+            variant_id: item.variantId || null,
+            quantity: (existing?.quantity || 0) + item.quantity
+          });
+        }
+        const itemsPayload = [...checkoutItems.values()];
+        const variantNotes = cart
+          .filter((item) => item.selectedAttributes && Object.keys(item.selectedAttributes).length)
+          .map((item) => `${item.product.name}: ${Object.entries(item.selectedAttributes || {}).map(([key, value]) => `${key} ${value}`).join(' / ')} × ${item.quantity}`)
+          .join('; ');
+        const completeNotes = [notes?.trim(), variantNotes ? `Selected options: ${variantNotes}` : ''].filter(Boolean).join('\n');
 
         const { error } = await client.rpc('create_marketplace_order', {
           p_shop_id: shopId,
@@ -1400,7 +1724,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           p_delivery_longitude: gpsCoords?.lng ?? null,
           p_delivery_fee_rwf: cartDeliveryFee,
           p_items: itemsPayload,
-          p_notes: notes?.trim() || null
+          p_notes: completeNotes || null
         });
 
         if (error) {
@@ -1775,62 +2099,84 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const discount = normalizeProductDiscount(productData.discount);
     const image = await prepareProductImage(shopId, productData.image);
     const client = getSupabaseClient();
-    const args = {
-      p_shop_id: shopId,
-      p_name: name,
-      p_category: productData.category,
-      p_description: productData.description?.trim() || null,
-      p_unit: unit,
-      p_price_rwf: price,
-      p_purchase_price_rwf: purchasePrice,
-      p_stock_quantity: stock,
-      p_image_path: image.imagePath,
-      p_discount_percent: discount
-    };
-    const mutation = productId
-      ? await client.rpc('update_shop_product', { p_product_id: productId, ...args })
-      : await client.rpc('create_shop_product', args);
-    if (mutation.error) {
-      if (image.uploadedPath) {
-        const { error: cleanupError } = await client.storage
-          .from('product-media')
-          .remove([image.uploadedPath]);
+    const uploadedExtraPaths: string[] = [];
+    let persistedId: string;
+    try {
+      const galleryResults = await Promise.allSettled((productData.images || []).map(async (galleryImage) => {
+        const prepared = await prepareProductImage(shopId, galleryImage);
+        if (prepared.uploadedPath) uploadedExtraPaths.push(prepared.uploadedPath);
+        return prepared.imagePath;
+      }));
+      const failedGallery = galleryResults.find((result) => result.status === 'rejected');
+      if (failedGallery?.status === 'rejected') throw failedGallery.reason;
+      const galleryPaths = galleryResults.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : []);
+
+      const variantResults = await Promise.allSettled((productData.variants || []).map(async (variant) => {
+        const prepared = await prepareProductImage(shopId, variant.image);
+        if (prepared.uploadedPath) uploadedExtraPaths.push(prepared.uploadedPath);
+        return {
+          id: variant.id || null,
+          sku: variant.sku || null,
+          attributes: variant.attributes,
+          price_rwf: Math.round(variant.price),
+          stock_quantity: Math.round(variant.stock),
+          is_available: variant.isAvailable,
+          image_path: prepared.imagePath
+        };
+      }));
+      const failedVariant = variantResults.find((result) => result.status === 'rejected');
+      if (failedVariant?.status === 'rejected') throw failedVariant.reason;
+      const variantRows = variantResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+
+      const { data, error } = await client.rpc('save_shop_product', {
+        p_product_id: productId || null,
+        p_shop_id: shopId,
+        p_name: name,
+        p_category: productData.category,
+        p_description: productData.description?.trim() || null,
+        p_unit: unit,
+        p_price_rwf: price,
+        p_purchase_price_rwf: purchasePrice,
+        p_stock_quantity: stock,
+        p_image_path: image.imagePath,
+        p_discount_percent: discount,
+        p_available_sizes: productData.sizes || [],
+        p_available_colors: productData.colors || [],
+        p_variants: variantRows,
+        p_images: galleryPaths.map((image_path, sort_order) => ({ image_path, sort_order }))
+      });
+      if (error) throw error;
+      if (typeof data !== 'string') throw new Error('The product was saved without a product ID. Refresh and check the shop inventory.');
+      persistedId = data;
+    } catch (error) {
+      const cleanupPaths = [image.uploadedPath, ...uploadedExtraPaths].filter((path): path is string => Boolean(path));
+      if (cleanupPaths.length) {
+        const { error: cleanupError } = await client.storage.from('product-media').remove(cleanupPaths);
         if (cleanupError) {
-          throw new Error(`${mutation.error.message} Uploaded product image could not be cleaned up: ${cleanupError.message}`);
+          throw new Error(`${error instanceof Error ? error.message : 'Product could not be saved.'} Uploaded product images could not be cleaned up: ${cleanupError.message}`);
         }
       }
-      throw mutation.error;
+      throw error;
     }
-    const persistedId = productId || (typeof mutation.data === 'string' ? mutation.data : undefined);
-    const shop = shops.find((entry) => entry.id === shopId);
-    const imageUrl = image.imagePath
-      ? (/^https?:\/\//i.test(image.imagePath)
-        ? image.imagePath
-        : client.storage.from('product-media').getPublicUrl(image.imagePath).data.publicUrl)
-      : '';
+    if (persistedId && discount !== null && discount > 0 && productData.status !== 'Disabled' && supabase) {
+      try {
+        const { data: eventId, error: queueError } = await client.rpc('queue_marketplace_offer_push', { p_product_id: persistedId });
+        if (queueError) throw queueError;
+        if (eventId) {
+          const { error: pushError } = await client.functions.invoke('send-marketplace-offer', { body: { event_id: eventId } });
+          if (pushError) throw pushError;
+        }
+      } catch (error) {
+        console.warn('Offer saved, but browser notifications could not be sent:', error);
+      }
+    }
     if (persistedId) {
-      setProducts((current) => {
-        const saved: Product = {
-          ...products.find((entry) => entry.id === persistedId),
-          ...productData,
-          id: persistedId,
-          name,
-          category: productData.category!,
-          description: productData.description?.trim() || '',
-          unit,
-          price: Number(price),
-          purchasePrice: Number(purchasePrice),
-          stock: Number(stock),
-          shopId,
-          shopName: shop?.name || productData.shopName || 'Shop',
-          image: imageUrl,
-          status: productData.status || 'Enabled',
-          discount: discount === null ? '' : `${discount}%`
-        };
-        return current.some((entry) => entry.id === persistedId)
-          ? current.map((entry) => entry.id === persistedId ? saved : entry)
-          : [saved, ...current];
-      });
+      try {
+        await loadMarketplaceCatalog(currentUser);
+      } catch (error) {
+        console.warn('Product was saved, but the inventory could not refresh:', error);
+        showToast('Product was saved. Reload the page to refresh inventory.', 'info');
+      }
     }
   };
 
@@ -1953,41 +2299,14 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Shop application rejected with recorded feedback', 'info');
   };
 
-  const settleShopBalance = (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => {
-    const shop = shops.find((s) => s.id === shopId);
-    if (!shop) return;
-
-    setShops((prev) =>
-      prev.map((s) => {
-        if (s.id === shopId) {
-          if (type === 'delivery_fees') {
-            return { ...s, unremittedDeliveryFees: 0 };
-          } else {
-            return { ...s, unpaidCommission: 0 };
-          }
-        }
-        return s;
-      })
-    );
-
-    const now = new Date();
-    const timeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    
-    const newRecord: SettlementRecord = {
-      id: `SETTLE-${Date.now().toString().slice(-4)}`,
-      shopId: shop.id,
-      shopCode: shop.code || shop.id.toUpperCase(),
-      shopName: shop.name,
-      amount,
-      type,
-      settledAt: timeStr,
-      recordedBy: currentUser?.name ? `${currentUser.name} (Super Admin)` : 'Super Admin Brain',
-      status: 'Paid',
-      referenceNote: note || (type === 'delivery_fees' ? 'Remitted delivery fees returned to agency for riders' : 'Marketplace commission paid and cleared')
-    };
-
-    setSettlementRecords((prev) => [newRecord, ...prev]);
-    showToast(`Successfully cleared ${amount.toLocaleString()} RWF and recorded as Paid!`, 'success');
+  const settleShopBalance = async (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => {
+    if (currentUser?.role !== 'admin') throw new Error('Only an admin can record settlements.');
+    const { error } = await getSupabaseClient().rpc('record_shop_settlement', {
+      p_shop_id: shopId, p_settlement_type: type, p_amount_rwf: Math.round(amount), p_reference_note: note || null
+    });
+    if (error) throw error;
+    await loadAdminPersistentData(currentUser);
+    showToast(`Settlement of ${amount.toLocaleString()} RWF recorded.`, 'success');
   };
 
   const uploadShopImage = async (shopId: string, image: string | undefined) => {
@@ -2055,6 +2374,16 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     let shopSettingsSaved = false;
     try {
       const existingShop = shops.find((shop) => shop.id === shopId);
+      const normalized = (value: string | undefined) => value?.trim() || '';
+      const payoutFieldsProvided = settings.momoCode !== undefined || settings.momoName !== undefined || settings.momoPhone !== undefined;
+      const payoutChanged = payoutFieldsProvided && (
+        normalized(settings.momoCode) !== normalized(existingShop?.momoCode)
+        || normalized(settings.momoName) !== normalized(existingShop?.momoName)
+        || normalized(settings.momoPhone) !== normalized(existingShop?.momoPhone)
+      );
+      if (payoutChanged && (!settings.momoCode?.trim() || !settings.momoName?.trim())) {
+        throw new Error('Enter both a MoMo merchant code and account name before changing payment details.');
+      }
       const imageInput = settings.image === existingShop?.image
         ? existingShop?.imagePath || settings.image
         : settings.image;
@@ -2096,9 +2425,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (cleanupError) showToast(`Settings saved, but old images could not be removed: ${cleanupError.message}`, 'info');
       }
 
-      if (settings.momoCode !== undefined || settings.momoName !== undefined || settings.momoPhone !== undefined) {
-        if ((settings.momoCode !== undefined && settings.momoCode.trim().length < 3)
-          || (settings.momoName !== undefined && settings.momoName.trim().length < 2)) {
+      if (payoutChanged) {
+        if (settings.momoCode!.trim().length < 3 || settings.momoName!.trim().length < 2) {
           throw new Error('Enter a valid merchant code and account name before saving payment details.');
         }
         const payoutUpdate: Record<string, string | null> = {};
@@ -2142,20 +2470,17 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const updateDeliveryRules = async (newRules: DeliveryRuleConfig) => {
     if (currentUser?.role !== 'admin') throw new Error('Only an admin can update delivery settings.');
     const client = getSupabaseClient();
-    const { data: storedSettings, error: settingsError } = await client
-      .from('rider_dispatch_settings')
-      .select('offer_timeout_seconds,max_offer_distance_km')
-      .eq('singleton', true)
-      .maybeSingle();
-    if (settingsError) throw new Error(`${settingsError.message} Apply the rider dispatch database migration first.`);
-    const { error } = await client.rpc('set_rider_dispatch_settings', {
-      p_offer_timeout_seconds: storedSettings?.offer_timeout_seconds ?? 45,
-      p_max_offer_distance_km: storedSettings?.max_offer_distance_km ?? 15,
-      p_delivery_base_fee_rwf: Math.round(newRules.deliveryBaseFee)
+    const { error } = await client.rpc('set_platform_settings', {
+      p_sales_commission_percent: newRules.salesCommissionPercent,
+      p_delivery_base_fee_rwf: Math.round(newRules.deliveryBaseFee),
+      p_rate_per_km_rwf: Math.round(newRules.ratePerKm), p_rate_per_kg_rwf: Math.round(newRules.ratePerKg),
+      p_support_phone: newRules.supportPhone || null, p_support_whatsapp: newRules.supportWhatsapp || null,
+      p_support_email: newRules.supportEmail || null, p_terms_url: newRules.termsUrl || null,
+      p_privacy_url: newRules.privacyUrl || null, p_refund_policy_url: newRules.refundPolicyUrl || null
     });
     if (error) throw error;
     setDeliveryRules(newRules);
-    showToast('Delivery fee saved to the marketplace database. Other platform settings are saved for this session.', 'success');
+    showToast('Platform settings saved.', 'success');
   };
 
   const addNewProduct = async (productData: Partial<Product>) => {
@@ -2300,72 +2625,75 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Super Admin: Add Staff Member
-  const addStaffMember = (staff: Omit<StaffMember, 'id' | 'createdAt'>) => {
-    const newStaff: StaffMember = {
-      ...staff,
-      id: `staff-${Date.now()}`,
-      createdAt: 'Just now'
-    };
-    setStaffMembers((prev) => [newStaff, ...prev]);
-    showToast(`Staff member "${staff.name}" created successfully!`, 'success');
+  const addStaffMember = async (staff: Omit<StaffMember, 'id' | 'createdAt'>) => {
+    if (currentUser?.role !== 'admin') throw new Error('Only an admin can manage platform staff.');
+    const { error } = await getSupabaseClient().from('platform_staff_members').insert({
+      full_name: staff.name.trim(), email: staff.email.trim().toLowerCase(), phone: staff.phone || '',
+      role: staff.role, active: staff.status === 'Active', permissions: staff.permissions || [], created_by: currentUser.id
+    });
+    if (error) throw error;
+    await loadAdminPersistentData(currentUser);
+    showToast(`Staff member "${staff.name}" saved.`, 'success');
   };
 
   // Super Admin: Toggle staff active/inactive
-  const toggleStaffStatus = (id: string) => {
-    setStaffMembers((prev) =>
-      prev.map((s) =>
-        s.id === id
-          ? { ...s, status: s.status === 'Active' ? 'Inactive' : 'Active' }
-          : s
-      )
-    );
-    showToast('Staff member status updated!');
+  const toggleStaffStatus = async (id: string) => {
+    const member = staffMembers.find((staff) => staff.id === id);
+    if (!member) throw new Error('Staff record was not found.');
+    const { error } = await getSupabaseClient().from('platform_staff_members').update({ active: member.status !== 'Active' }).eq('id', id);
+    if (error) throw error;
+    await loadAdminPersistentData(currentUser);
+    showToast('Staff record updated.');
   };
 
   // Super Admin: Add Marketplace Ad
-  const addMarketplaceAd = (ad: Omit<MarketplaceAd, 'id' | 'clicks'>) => {
-    const newAd: MarketplaceAd = {
-      ...ad,
-      id: `ad-${Date.now()}`,
-      clicks: 0
-    };
-    setMarketplaceAds((prev) => [newAd, ...prev]);
-    showToast(`Marketplace promotion "${ad.title}" created!`, 'success');
+  const addMarketplaceAd = async (ad: Omit<MarketplaceAd, 'id' | 'clicks'>) => {
+    if (currentUser?.role !== 'admin') throw new Error('Only an admin can manage marketplace promotions.');
+    const { error } = await getSupabaseClient().from('marketplace_ads').insert({
+      title: ad.title.trim(), subtitle: ad.subtitle || '', badge: ad.badge || 'Promotion', image_url: ad.imageUrl,
+      target_type: ad.targetType, target_value: ad.targetValue || '', active: ad.active, created_by: currentUser.id
+    });
+    if (error) throw error;
+    await loadMarketplaceCatalog(currentUser);
+    showToast(`Promotion "${ad.title}" saved.`, 'success');
   };
 
   // Super Admin: Toggle Marketplace Ad
-  const toggleMarketplaceAd = (id: string) => {
-    setMarketplaceAds((prev) =>
-      prev.map((ad) =>
-        ad.id === id ? { ...ad, active: !ad.active } : ad
-      )
-    );
+  const toggleMarketplaceAd = async (id: string) => {
+    const ad = marketplaceAds.find((entry) => entry.id === id);
+    if (!ad) throw new Error('Promotion was not found.');
+    const { error } = await getSupabaseClient().from('marketplace_ads').update({ active: !ad.active }).eq('id', id);
+    if (error) throw error;
+    await loadMarketplaceCatalog(currentUser);
     showToast('Promotion banner status updated!');
   };
 
   // Super Admin: Delete Marketplace Ad
-  const deleteMarketplaceAd = (id: string) => {
-    setMarketplaceAds((prev) => prev.filter((ad) => ad.id !== id));
+  const deleteMarketplaceAd = async (id: string) => {
+    const { error } = await getSupabaseClient().from('marketplace_ads').delete().eq('id', id);
+    if (error) throw error;
+    await loadMarketplaceCatalog(currentUser);
     showToast('Promotion banner removed successfully!', 'info');
   };
 
+  const recordMarketplaceAdClick = async (id: string) => {
+    const { error } = await getSupabaseClient().rpc('track_marketplace_ad_click', { p_ad_id: id });
+    if (error) console.warn('Promotion click could not be recorded:', error.message);
+  };
+
   // Super Admin: Update Shop Custom Commission
-  const updateShopCommission = (shopId: string, commissionRate: number) => {
-    setShops((prev) =>
-      prev.map((s) =>
-        s.id === shopId ? { ...s, commissionRate } : s
-      )
-    );
+  const updateShopCommission = async (shopId: string, commissionRate: number) => {
+    const { error } = await getSupabaseClient().rpc('set_shop_commission', { p_shop_id: shopId, p_commission_rate_percent: commissionRate });
+    if (error) throw error;
+    await loadMarketplaceCatalog(currentUser);
     showToast(`Commission rate for shop updated to ${commissionRate}%!`, 'success');
   };
 
   // Super Admin: Update Staff Feature Permissions
-  const updateStaffPermissions = (id: string, permissions: string[]) => {
-    setStaffMembers((prev) =>
-      prev.map((s) =>
-        s.id === id ? { ...s, permissions } : s
-      )
-    );
+  const updateStaffPermissions = async (id: string, permissions: string[]) => {
+    const { error } = await getSupabaseClient().from('platform_staff_members').update({ permissions }).eq('id', id);
+    if (error) throw error;
+    await loadAdminPersistentData(currentUser);
     showToast('Staff feature access permissions updated!', 'success');
   };
 
@@ -2381,8 +2709,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setCurrentPage,
         selectedShopId,
         setSelectedShopId,
-        selectedLocation,
-        setSelectedLocation,
+        visitorCoordinates,
+        nearbyShopOrder,
+        visitorLocationStatus,
+        requestVisitorLocation,
         navigateToShop,
         currentUser,
         authLoading,
@@ -2407,10 +2737,14 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         openRiderApplicationModal,
         closeRiderApplicationModal,
         submitRiderApplication,
+        uploadRiderAgreement,
         riderApplications,
         refreshMarketplaceData,
         reviewRiderApplication,
         openRiderApplicationDocument,
+        recordShopView,
+        rateShop,
+        enableOfferNotifications,
         supabaseConfigured,
         globalSearch,
         setGlobalSearch,
@@ -2477,6 +2811,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addMarketplaceAd,
         toggleMarketplaceAd,
         deleteMarketplaceAd,
+        recordMarketplaceAdClick,
         updateShopCommission,
         updateStaffPermissions,
         toasts,

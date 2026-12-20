@@ -12,4 +12,5 @@ export type RiderOrder = {
   delivery_latitude: number | null;
   delivery_longitude: number | null;
   order_items: { product_name: string; quantity: number }[];
+  offer_expires_at?: string | null;
 };

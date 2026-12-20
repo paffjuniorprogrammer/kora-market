@@ -25,14 +25,42 @@ import {
   PackageCheck,
   CreditCard,
   LayoutDashboard,
-  PanelLeft,
   Camera,
   LogOut,
+  RotateCcw,
 } from 'lucide-react';
-import type { Product, Order } from '../types';
+import type { Product, Order, ProductVariant } from '../types';
 import { OrderStatusTimeline } from '../components/OrderStatusTimeline';
 import { getSignedProofUrl } from '../lib/supabase';
 import { ShopImage } from '../components/ShopImage';
+
+const parseVariationAttributes = (value: string) => value.split('\n').map((line) => {
+  const separator = line.indexOf(':');
+  if (separator < 1) return null;
+  const name = line.slice(0, separator).trim();
+  const options = [...new Set(line.slice(separator + 1).split(',').map((option) => option.trim()).filter(Boolean))];
+  return name && options.length ? { name, options } : null;
+}).filter((attribute): attribute is { name: string; options: string[] } => Boolean(attribute));
+
+const buildVariationRows = (attributes: { name: string; options: string[] }[], existing: ProductVariant[], price: number, stock: number): ProductVariant[] => {
+  if (!attributes.length) return [];
+  let combinations: Record<string, string>[] = [{}];
+  for (const attribute of attributes) {
+    combinations = combinations.flatMap((combination) => attribute.options.map((option) => ({ ...combination, [attribute.name]: option })));
+    if (combinations.length > 200) throw new Error('A product can have at most 200 variation combinations. Reduce the number of options.');
+  }
+  return combinations.map((combination) => {
+    const previous = existing.find((variant) => JSON.stringify(variant.attributes) === JSON.stringify(combination));
+    return previous || { attributes: combination, price, stock, isAvailable: true, sku: '' };
+  });
+};
+
+const imageFileToDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Image could not be read.'));
+  reader.onerror = () => reject(new Error('Image could not be read.'));
+  reader.readAsDataURL(file);
+});
 
 export const SellerDashboard: React.FC = () => {
   const { 
@@ -62,20 +90,18 @@ export const SellerDashboard: React.FC = () => {
 
   // Active dashboard tab
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'wholesale' | 'settings'>('overview');
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [liveTime, setLiveTime] = useState<string>('');
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+  const [confirmCancelOrder, setConfirmCancelOrder] = useState<Order | null>(null);
 
-  // Live Kigali clock
+  // Live Rwanda clock
   useEffect(() => {
     const updateClock = () => {
       const now = new Date();
       setLiveTime(
-        now.toLocaleDateString('en-GB', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit'
+        now.toLocaleString('en-GB', {
+          timeZone: 'Africa/Kigali',
+          weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
         })
       );
     };
@@ -86,6 +112,7 @@ export const SellerDashboard: React.FC = () => {
 
   // Device file upload refs
   const prodImageInputRef = useRef<HTMLInputElement>(null);
+  const prodGalleryInputRef = useRef<HTMLInputElement>(null);
   const bannerImageInputRef = useRef<HTMLInputElement>(null);
   const logoImageInputRef = useRef<HTMLInputElement>(null);
 
@@ -105,27 +132,27 @@ export const SellerDashboard: React.FC = () => {
   const MEASUREMENT_CATEGORIES = [
     {
       id: 'weight',
-      label: '⚖️ Weight (Kg & Grams)',
+      label: 'Weight (kg & g)',
       units: ['1 kg', '500 g', '250 g', '2 kg', '5 kg bag', '10 kg bag', '25 kg sack', '50 kg sack']
     },
     {
       id: 'volume',
-      label: '🥛 Liquid & Volume (Liters & ml)',
+      label: 'Liquid & volume (L & ml)',
       units: ['1 Liter', '500 ml', '250 ml', '2 Liters', '3 Liters', '5 Liters', '20 Liters']
     },
     {
       id: 'count',
-      label: '🔢 Pieces & Counts',
+      label: 'Pieces & counts',
       units: ['1 piece', '2 pieces', '3 pieces', '6 pieces (half dozen)', '12 pieces (1 dozen)', '1 pair']
     },
     {
       id: 'packaging',
-      label: '🧺 Packaging & Bunches',
+      label: 'Packaging & bunches',
       units: ['1 bunch', '1 woven basket', '1 carton / box', '1 tray (30 eggs)', '1 crate', '1 packet']
     },
     {
       id: 'custom',
-      label: '✏️ Custom Unit',
+      label: 'Custom unit',
       units: []
     }
   ];
@@ -140,6 +167,11 @@ export const SellerDashboard: React.FC = () => {
   const [prodSellingPrice, setProdSellingPrice] = useState('1500');
   const [prodStock, setProdStock] = useState('50');
   const [prodDiscount, setProdDiscount] = useState('');
+  const [prodSizes, setProdSizes] = useState('');
+  const [prodColors, setProdColors] = useState('');
+  const [prodVariationAttributes, setProdVariationAttributes] = useState('');
+  const [prodVariants, setProdVariants] = useState<ProductVariant[]>([]);
+  const [prodGalleryImages, setProdGalleryImages] = useState<string[]>([]);
   const [prodImage, setProdImage] = useState('https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=600&q=80');
   const [prodDescription, setProdDescription] = useState('Fresh farm-picked Rwandan produce.');
 
@@ -159,6 +191,37 @@ export const SellerDashboard: React.FC = () => {
   const [settingsMomoPhone, setSettingsMomoPhone] = useState(currentShop?.momoPhone || '');
   const [settingsTagline, setSettingsTagline] = useState(currentShop?.tagline || '');
   const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [settingsImagePreview, setSettingsImagePreview] = useState<{ src: string; title: string } | null>(null);
+
+  const hasUnsavedSettings = Boolean(
+    currentShop && (
+      settingsBannerImage !== (currentShop.bannerImage || '') ||
+      settingsLogoImage !== (currentShop.image || '') ||
+      settingsOpenTime !== (currentShop.openTime || '07:00') ||
+      settingsCloseTime !== (currentShop.closeTime || '21:00') ||
+      settingsIsOpen !== (currentShop.isOpen ?? true) ||
+      settingsMomoCode !== (currentShop.momoCode || '') ||
+      settingsMomoName !== (currentShop.momoName || '') ||
+      settingsMomoPhone !== (currentShop.momoPhone || '') ||
+      settingsTagline !== (currentShop.tagline || '')
+    )
+  );
+
+  const handleResetSettings = () => {
+    if (!currentShop) return;
+    setSettingsBannerImage(currentShop.bannerImage || '');
+    setSettingsLogoImage(currentShop.image || '');
+    setSettingsOpenTime(currentShop.openTime || '07:00');
+    setSettingsCloseTime(currentShop.closeTime || '21:00');
+    setSettingsIsOpen(currentShop.isOpen ?? true);
+    setSettingsMomoCode(currentShop.momoCode || '');
+    setSettingsMomoName(currentShop.momoName || '');
+    setSettingsMomoPhone(currentShop.momoPhone || '');
+    setSettingsTagline(currentShop.tagline || '');
+  };
+
+  const configuredImagesCount = [settingsBannerImage.trim(), settingsLogoImage.trim()].filter(Boolean).length;
+  const configuredMomoCount = [settingsMomoCode.trim(), settingsMomoName.trim()].filter(Boolean).length;
 
   useEffect(() => {
     if (!currentShop) return;
@@ -221,14 +284,24 @@ export const SellerDashboard: React.FC = () => {
     if (!prodName.trim()) return;
 
     try {
+      const variationAttributes = parseVariationAttributes(prodVariationAttributes);
+      if (variationAttributes.length && !prodVariants.length) {
+        throw new Error('Add at least one valid product variation combination before saving.');
+      }
       const productData = {
         name: prodName,
         category: prodCategory,
         unit: prodUnit,
         purchasePrice: Number(prodPurchasePrice),
         price: Number(prodSellingPrice),
-        stock: Number(prodStock),
-        discount: prodDiscount.trim() || undefined,
+        stock: variationAttributes.length
+          ? prodVariants.reduce((total, variant) => total + variant.stock, 0)
+          : Number(prodStock),
+        discount: prodDiscount.trim().replace(/%$/, '') || undefined,
+        sizes: prodSizes.split(',').map((value) => value.trim()).filter(Boolean),
+        colors: prodColors.split(',').map((value) => value.trim()).filter(Boolean),
+        variants: variationAttributes.length ? prodVariants : [],
+        images: prodGalleryImages,
         image: prodImage,
         description: prodDescription
       };
@@ -239,7 +312,8 @@ export const SellerDashboard: React.FC = () => {
         await addNewProduct(productData);
       }
       setShowAddProductModal(false);
-    } catch {
+    } catch (error) {
+      if (error instanceof Error) showToast(error.message, 'error');
       return;
     }
 
@@ -249,6 +323,11 @@ export const SellerDashboard: React.FC = () => {
     setProdSellingPrice('1500');
     setProdStock('50');
     setProdDiscount('');
+    setProdSizes('');
+    setProdColors('');
+    setProdVariationAttributes('');
+    setProdVariants([]);
+    setProdGalleryImages([]);
     setProdUnit('1 kg');
   };
 
@@ -271,7 +350,19 @@ export const SellerDashboard: React.FC = () => {
     setProdPurchasePrice(prod.purchasePrice ? prod.purchasePrice.toString() : '1000');
     setProdSellingPrice(prod.price.toString());
     setProdStock(prod.stock.toString());
-    setProdDiscount(prod.discount || '');
+    setProdDiscount(prod.discount?.replace(/%$/, '') || '');
+    setProdSizes((prod.sizes || []).join(', '));
+    setProdColors((prod.colors || []).join(', '));
+    const variants = prod.variants || [];
+    const attributeMap = new Map<string, Set<string>>();
+    variants.forEach((variant) => Object.entries(variant.attributes).forEach(([name, option]) => {
+      const options = attributeMap.get(name) || new Set<string>();
+      options.add(option);
+      attributeMap.set(name, options);
+    }));
+    setProdVariationAttributes([...attributeMap].map(([name, options]) => `${name}: ${[...options].join(', ')}`).join('\n'));
+    setProdVariants(variants);
+    setProdGalleryImages(prod.images || []);
     setProdImage(prod.image);
     setProdDescription(prod.description || '');
   };
@@ -321,13 +412,13 @@ export const SellerDashboard: React.FC = () => {
   if (!currentShop) {
     return (
       <div className="max-w-3xl mx-auto px-6 py-16 text-center">
-        <h1 className="text-xl font-black text-gray-900">Shop data is not available</h1>
+        <h1 className="text-xl font-bold text-gray-900">Shop data is not available</h1>
         <p className="mt-2 text-sm text-gray-600">
           Your approved shop could not be loaded. Refresh the page or contact support.
         </p>
         <button
           onClick={() => setCurrentPage('home')}
-          className="mt-5 px-4 py-2 rounded-xl bg-[#00A896] text-white font-bold"
+          className="mt-5 px-4 py-2 rounded-xl bg-[#056B4E] text-white font-bold"
         >
           Return to marketplace
         </button>
@@ -339,148 +430,157 @@ export const SellerDashboard: React.FC = () => {
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-24">
       
       {/* ========================================================
-          TOP MERCHANT CONTROL BAR (Sticky SaaS Layout like Super Admin)
+          TOP MERCHANT CONTROL BAR
          ======================================================== */}
-      <div className="bg-white/95 backdrop-blur-md rounded-2xl sm:rounded-3xl p-3 sm:p-4 border border-gray-100 shadow-xs mb-3 sm:mb-6 sticky top-2 sm:top-4 z-30">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          
-          {/* Left: Sidebar Toggle + Brand Identity */}
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-2 rounded-xl bg-gray-50 hover:bg-[#E6F7F5] hover:text-[#00A896] border border-gray-200 text-gray-700 transition-colors cursor-pointer shrink-0"
-              title={isSidebarOpen ? 'Collapse Navigation Menu' : 'Expand Navigation Menu'}
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-
-            <div className="flex items-center space-x-2.5">
+      <header className="sticky top-2 z-30 mb-5 rounded-xl border border-slate-200/90 bg-white/95 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] backdrop-blur-md sm:top-3 sm:mb-6">
+        <div className="flex h-14 items-center justify-between gap-3 px-3 sm:h-16 sm:px-4">
+          {/* Left: Shop Identity */}
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 sm:h-10 sm:w-10">
               <ShopImage
                 src={currentShop.image}
                 name={currentShop.name}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover ring-2 ring-[#056B4E]/20 shadow-xs shrink-0"
+                className="h-full w-full object-cover"
+                compact
               />
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-sm sm:text-base font-black text-gray-900 tracking-tight">
-                    {currentShop.name}
-                  </h1>
-                  <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold flex items-center space-x-1 ${
-                    settingsIsOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                  }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${settingsIsOpen ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-                    <span>{settingsIsOpen ? 'Store Open' : 'Closed'}</span>
-                  </span>
-                </div>
-                <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider flex items-center space-x-1.5">
-                  <span>Merchant Portal</span>
-                  <span>·</span>
-                  <span>MoMo: <strong className="text-gray-600">{settingsMomoCode}</strong></span>
-                </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-[15px]">
+                  {currentShop.name}
+                </h1>
+                <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                  settingsIsOpen
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-rose-200 bg-rose-50 text-rose-700'
+                }`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${settingsIsOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                  {settingsIsOpen ? 'Open' : 'Closed'}
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] font-medium text-slate-500">
+                <span>Merchant Workspace</span>
+                {currentShop.location && (
+                  <>
+                    <span className="text-slate-300" aria-hidden="true">/</span>
+                    <span className="truncate">{currentShop.location}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Center: Live Date & Time in Kigali (CAT) */}
-          <div className="hidden lg:flex items-center space-x-2 px-3 py-1.5 bg-gray-50 border border-gray-200/80 rounded-full text-xs text-gray-700 font-semibold">
-            <Clock className="w-3.5 h-3.5 text-[#00A896]" />
-            <span>{liveTime || 'Tuesday, 24 Nov · 19:45'}</span>
-            <span className="text-gray-300">·</span>
-            <span className="text-[#056B4E] font-bold">Kigali (CAT)</span>
-          </div>
+          {/* Right: Time, Quick Links, Notifications & Account */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Subtle inline clock */}
+            <div className="hidden items-center gap-1.5 pr-1 text-[11px] font-medium text-slate-500 tabular-nums lg:flex">
+              <Clock className="h-3.5 w-3.5 text-slate-400" />
+              <span>{liveTime}</span>
+              <span className="text-slate-400">CAT</span>
+            </div>
 
-          {/* Right: Quick Portals, Notifications & Seller Profile */}
-          <div className="flex items-center space-x-2 self-end md:self-center">
-            
-            {/* View Storefront Button */}
+            <span className="hidden h-5 w-px bg-slate-200 lg:block" aria-hidden="true" />
+
+            {/* View Storefront */}
             <button
+              type="button"
               onClick={() => navigateToShop(currentShop.id)}
-              className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] rounded-xl text-xs font-semibold transition-colors border border-[#00A896]/20 cursor-pointer"
+              aria-label="Open shop storefront"
               title="Preview shop in customer mode"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#056B4E]/25 bg-emerald-50/70 px-2.5 text-xs font-semibold text-[#056B4E] transition hover:border-[#056B4E]/40 hover:bg-emerald-100/70 cursor-pointer sm:px-3"
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Storefront</span>
+              <Eye className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">Storefront</span>
             </button>
 
-            {/* Return to the marketplace without changing account permissions */}
+            {/* Return to Marketplace */}
             <button
+              type="button"
               onClick={() => setCurrentPage('home')}
-              className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold transition-colors border border-gray-200 cursor-pointer"
+              aria-label="Open customer marketplace"
               title="Switch to Customer Marketplace"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer sm:px-3"
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-[#00A896]" />
-              <span>Marketplace</span>
+              <ShoppingBag className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              <span className="hidden sm:inline">Marketplace</span>
             </button>
 
-            {/* Notification Button */}
+            {/* Notification Bell */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setShowNotifications(!showNotifications)}
-                className="p-2 rounded-xl bg-gray-50 hover:bg-[#E6F7F5] border border-gray-200 text-gray-700 hover:text-[#00A896] transition-all cursor-pointer relative"
+                aria-label="Shop notifications"
                 title="Shop Notifications"
+                className="relative grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="h-4 w-4" />
                 {unreadNotifCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#F06522] text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white animate-bounce">
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F06522] px-1 text-[9px] font-bold text-white ring-2 ring-white">
                     {unreadNotifCount}
                   </span>
                 )}
               </button>
 
-              {/* Notification Popover with click-outside backdrop & mobile-optimized overlay */}
+              {/* Notification Popover */}
               {showNotifications && (
                 <>
-                  <div 
-                    className="fixed inset-0 z-40 bg-black/25 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                  <div
+                    className="fixed inset-0 z-40 bg-slate-950/20 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
                     onClick={() => setShowNotifications(false)}
                   />
-                  <div 
-                    className="fixed sm:absolute inset-x-2 sm:inset-x-auto sm:right-0 top-16 sm:top-full sm:mt-2 w-auto sm:w-96 bg-white rounded-3xl shadow-2xl border border-gray-100 p-4 z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[85vh] flex flex-col"
+                  <div
+                    className="fixed inset-x-3 top-20 z-50 flex max-h-[80vh] w-auto flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xl animate-in fade-in zoom-in-95 duration-150 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <div className="flex items-center justify-between pb-2.5 border-b border-gray-100 shrink-0">
-                      <div className="flex items-center space-x-1.5">
-                        <Bell className="w-4 h-4 text-[#00A896]" />
-                        <h3 className="text-xs font-bold text-gray-900">Store Notifications ({notifications.length})</h3>
+                    <div className="flex shrink-0 items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <Bell className="h-4 w-4 text-[#056B4E]" />
+                        <h3 className="text-xs font-bold text-slate-900">Notifications ({notifications.length})</h3>
                       </div>
-                      <div className="flex items-center space-x-2">
+                      <div className="flex items-center gap-2">
                         <button
+                          type="button"
                           onClick={markAllNotificationsRead}
-                          className="text-[11px] text-[#00A896] hover:underline font-semibold cursor-pointer"
+                          className="cursor-pointer text-[11px] font-semibold text-[#056B4E] hover:underline"
                         >
                           Mark read
                         </button>
                         <button
+                          type="button"
                           onClick={() => setShowNotifications(false)}
-                          className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+                          className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                         >
-                          <X className="w-4 h-4" />
+                          <X className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
 
-                    <div className="divide-y divide-gray-50 overflow-y-auto space-y-2 pt-2 flex-1 max-h-72 sm:max-h-80">
+                    <div className="max-h-72 flex-1 space-y-1.5 overflow-y-auto pt-2 sm:max-h-80">
                       {notifications.length === 0 ? (
-                        <div className="py-6 text-center text-xs text-gray-400">
+                        <div className="py-6 text-center text-xs text-slate-400">
                           No notifications yet.
                         </div>
                       ) : (
                         notifications.map((notif) => (
-                          <div 
+                          <div
                             key={notif.id}
                             onClick={() => {
                               markNotificationRead(notif.id);
                               setShowNotifications(false);
                             }}
-                            className={`p-2.5 rounded-2xl text-xs transition-colors cursor-pointer space-y-1 ${
-                              notif.read ? 'bg-white hover:bg-gray-50 opacity-80' : 'bg-[#E6F7F5]/50 hover:bg-[#E6F7F5] border border-[#00A896]/20'
+                            className={`cursor-pointer space-y-1 rounded-xl p-2.5 text-xs transition-colors ${
+                              notif.read
+                                ? 'bg-white opacity-80 hover:bg-slate-50'
+                                : 'border border-emerald-200/70 bg-emerald-50/50 hover:bg-emerald-50'
                             }`}
                           >
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-gray-900">{notif.title}</span>
-                              <span className="text-[10px] text-gray-400">{notif.timestamp}</span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-900">{notif.title}</span>
+                              <span className="shrink-0 text-[10px] text-slate-400">{notif.timestamp}</span>
                             </div>
-                            <p className="text-[11px] text-gray-600 leading-snug">{notif.message}</p>
+                            <p className="text-[11px] leading-snug text-slate-600">{notif.message}</p>
                           </div>
                         ))
                       )}
@@ -490,193 +590,42 @@ export const SellerDashboard: React.FC = () => {
               )}
             </div>
 
-            {/* Profile Pill & Logout (Like Super Admin) */}
-            <div className="flex items-center space-x-2 pl-2 border-l border-gray-200">
-              <img
-                src={currentUser?.avatar || currentShop.image}
-                alt={currentUser?.name || currentShop.name}
-                className="w-8 h-8 rounded-full object-cover ring-2 ring-[#056B4E]/30 shrink-0"
-              />
-              <div className="hidden md:block leading-tight text-left">
-                <div className="text-xs font-bold text-gray-900 truncate max-w-[110px]">
-                  {currentUser?.name || currentShop.name}
-                </div>
-                <div className="text-[10px] font-black text-[#056B4E] uppercase">
-                  Merchant
-                </div>
-              </div>
-              <button
-                onClick={logoutUser}
-                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                title="Sign Out of Merchant Portal"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+            <span className="h-5 w-px bg-slate-200" aria-hidden="true" />
 
+            {/* User & Sign Out (avoids repeating the same shop name & avatar) */}
+            {currentUser?.name && currentUser.name.trim().toLowerCase() !== currentShop.name.trim().toLowerCase() && (
+              <div className="hidden items-center gap-2 pr-1 md:flex">
+                <div className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full border border-slate-200 bg-slate-100 text-[10px] font-bold text-[#056B4E]">
+                  {currentUser.avatar ? (
+                    <img src={currentUser.avatar} alt={currentUser.name} className="h-full w-full object-cover" />
+                  ) : (
+                    currentUser.name.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+                <span className="max-w-[110px] truncate text-xs font-semibold text-slate-700">
+                  {currentUser.name}
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={logoutUser}
+              aria-label="Sign out of merchant portal"
+              title="Sign out"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-semibold text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 cursor-pointer sm:px-2.5"
+            >
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span className="hidden md:inline">Sign out</span>
+            </button>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
-        {/* Left Green Dashboard Sidebar (Collapsible & Fixed/Sticky on Scroll) */}
-        {isSidebarOpen && (
-          <div className="hidden lg:block lg:col-span-3 space-y-3 sticky top-20 sm:top-[5.5rem] self-start max-h-[calc(100vh-6.5rem)] overflow-y-auto no-scrollbar transition-all duration-200">
-            <div className="bg-[#056B4E] rounded-3xl p-5 text-white shadow-md space-y-5">
-              <div className="flex items-center space-x-2.5 pb-2 border-b border-emerald-600/40">
-                <div className="w-8 h-8 rounded-xl bg-white text-[#056B4E] flex items-center justify-center font-bold text-sm">
-                  F
-                </div>
-                <div>
-                  <div className="font-bold text-sm tracking-tight leading-tight">Fresh Market</div>
-                  <div className="text-[10px] text-emerald-200">Merchant Portal</div>
-                </div>
-              </div>
 
-              <nav className="space-y-1.5 text-xs font-semibold">
-                <button
-                  onClick={() => setActiveTab('overview')}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                    activeTab === 'overview'
-                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                      : 'text-emerald-100 hover:bg-white/10'
-                  }`}
-                >
-                  <DollarSign className="w-4 h-4" />
-                  <span>Sales Overview</span>
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('products')}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                    activeTab === 'products'
-                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                      : 'text-emerald-100 hover:bg-white/10'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5">
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Products Catalog</span>
-                  </div>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                    activeTab === 'products' ? 'bg-[#056B4E] text-white' : 'bg-emerald-700 text-emerald-200'
-                  }`}>
-                    {sellerProducts.length}
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('orders')}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                    activeTab === 'orders'
-                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                      : 'text-emerald-100 hover:bg-white/10'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5">
-                    <Clock className="w-4 h-4" />
-                    <span>Store Orders</span>
-                  </div>
-                  {pendingOrders.length > 0 && activeTab !== 'orders' && (
-                    <span className="bg-[#F06522] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full animate-pulse">
-                      {pendingOrders.length} New
-                    </span>
-                  )}
-                </button>
-                {/* Order sub-badges with clean Lucide icons — shown only when Orders tab is active */}
-                {activeTab === 'orders' && (
-                  <div className="ml-3 mt-0.5 space-y-1 text-[10px] font-semibold">
-                    <button
-                      onClick={() => { setActiveTab('orders'); setOrderFilterTab('pending'); }}
-                      className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-                        orderFilterTab === 'pending' ? 'bg-[#F06522]/25 text-[#F06522] font-bold' : 'text-emerald-200 hover:bg-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-1.5">
-                        <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                        <span>Pending Orders</span>
-                      </div>
-                      <span className={`font-black px-1.5 py-0.5 rounded-full text-[9px] ${pendingOrders.length > 0 ? 'bg-[#F06522] text-white' : 'bg-emerald-700 text-emerald-300'}`}>
-                        {pendingOrders.length}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => { setActiveTab('orders'); setOrderFilterTab('delivery'); }}
-                      className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-                        orderFilterTab === 'delivery' ? 'bg-[#00A896]/25 text-teal-300 font-bold' : 'text-emerald-200 hover:bg-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-1.5">
-                        <Bike className="w-3.5 h-3.5 text-teal-300 shrink-0" />
-                        <span>On Delivery</span>
-                      </div>
-                      <span className={`font-black px-1.5 py-0.5 rounded-full text-[9px] ${activeDeliveryOrders.length > 0 ? 'bg-[#00A896] text-white' : 'bg-emerald-700 text-emerald-300'}`}>
-                        {activeDeliveryOrders.length}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => { setActiveTab('orders'); setOrderFilterTab('completed'); }}
-                      className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-                        orderFilterTab === 'completed' ? 'bg-emerald-400/25 text-emerald-300 font-bold' : 'text-emerald-200 hover:bg-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                        <span>Completed</span>
-                      </div>
-                      <span className="font-black px-1.5 py-0.5 rounded-full text-[9px] bg-emerald-700 text-emerald-200">
-                        {completedOrders.length}
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  onClick={() => setActiveTab('wholesale')}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between ${
-                    activeTab === 'wholesale'
-                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                      : 'text-emerald-100 hover:bg-white/10'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5">
-                    <CreditCard className="w-4 h-4" />
-                    <span>Wholesale Credit</span>
-                  </div>
-                  <span className="bg-[#F06522] text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold">
-                    B2B
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('settings')}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all cursor-pointer flex items-center space-x-2.5 ${
-                    activeTab === 'settings'
-                      ? 'bg-white text-[#056B4E] font-bold shadow-xs'
-                      : 'text-emerald-100 hover:bg-white/10'
-                  }`}
-                >
-                  <Settings className="w-4 h-4" />
-                  <span>Shop Settings & MoMo</span>
-                </button>
-              </nav>
-
-              {/* MoMo Fast Info Box */}
-              <div className="bg-[#03523B] p-3 rounded-2xl text-xs space-y-1 border border-emerald-600/30">
-                <div className="flex items-center justify-between text-emerald-200 text-[10px] uppercase font-bold">
-                  <span>MoMo Pay Active</span>
-                  <span className="text-emerald-400">● LIVE</span>
-                </div>
-                <div className="font-extrabold text-white text-sm">Code: {settingsMomoCode}</div>
-                <div className="text-[11px] text-emerald-200 truncate">{settingsMomoName}</div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Right Dashboard Content */}
-        <div className={`${isSidebarOpen ? 'lg:col-span-9' : 'lg:col-span-12'} space-y-6 transition-all duration-200`}>
+      <div className="grid grid-cols-1 gap-6 items-start lg:grid-cols-12">
+        {/* Main Dashboard Content */}
+        <div className="lg:col-span-12 space-y-6">
           
           {/* ========================================================
               TAB 1: OVERVIEW (COMPACT METRICS, RECENT 3 DELIVERIES)
@@ -687,8 +636,8 @@ export const SellerDashboard: React.FC = () => {
               {/* Header Title */}
               <div className="space-y-0.5">
                 <div className="flex items-center space-x-2">
-                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-                  <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                  <span className="w-1.5 h-5 sm:h-6 bg-[#056B4E] rounded-full"></span>
+                  <h2 className="text-lg sm:text-2xl font-bold text-gray-900 tracking-tight">
                     Store Financial Overview & Performance
                   </h2>
                 </div>
@@ -698,14 +647,14 @@ export const SellerDashboard: React.FC = () => {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
                 
                 {/* 1. All amount of completed shop orders */}
-                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate">Completed Sales</span>
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-50 text-[#00A896] flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-50 text-[#056B4E] flex items-center justify-center shrink-0">
                       <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <div className="text-base sm:text-2xl font-black text-gray-900 leading-tight">
+                  <div className="text-base sm:text-2xl font-bold text-gray-900 leading-tight">
                     {completedSalesAmount.toLocaleString()} RWF
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-gray-500 truncate">
@@ -714,14 +663,14 @@ export const SellerDashboard: React.FC = () => {
                 </div>
 
                 {/* 2. Amount added as rider amount who completed their orders */}
-                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate">Rider Delivery Total</span>
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                       <Bike className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <div className="text-base sm:text-2xl font-black text-blue-700 leading-tight">
+                  <div className="text-base sm:text-2xl font-bold text-blue-700 leading-tight">
                     {completedRiderDeliveryAmount.toLocaleString()} RWF
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-gray-500 truncate">
@@ -730,14 +679,14 @@ export const SellerDashboard: React.FC = () => {
                 </div>
 
                 {/* 3. Platform Commission */}
-                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+                <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-1 hover:shadow-md transition-shadow">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate">Platform Fee</span>
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
                       <Percent className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <div className="text-base sm:text-2xl font-black text-purple-700 leading-tight">
+                  <div className="text-base sm:text-2xl font-bold text-purple-700 leading-tight">
                     {platformCommissionAmount.toLocaleString()} RWF
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-gray-500 truncate">
@@ -746,14 +695,14 @@ export const SellerDashboard: React.FC = () => {
                 </div>
 
                 {/* 4. Net Shop Payout Amount */}
-                <div className="bg-gradient-to-br from-[#00A896] to-[#028090] p-3 sm:p-4 rounded-2xl sm:rounded-3xl text-white shadow-md space-y-1">
+                <div className="bg-gradient-to-br from-[#056B4E] to-[#028090] p-3 sm:p-4 rounded-2xl sm:rounded-2xl text-white shadow-md space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-teal-100 truncate">Net Shop Earnings</span>
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
                       <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <div className="text-base sm:text-2xl font-black text-white leading-tight">
+                  <div className="text-base sm:text-2xl font-bold text-white leading-tight">
                     {netShopEarnings.toLocaleString()} RWF
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-teal-100 truncate">
@@ -764,7 +713,7 @@ export const SellerDashboard: React.FC = () => {
 
               {/* Pending Orders Notice Alert */}
               {pendingOrders.length > 0 && (
-                <div className="bg-[#FFF8F4] border border-[#F06522]/30 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 space-y-2.5">
+                <div className="bg-[#FFF8F4] border border-[#F06522]/30 rounded-2xl sm:rounded-2xl p-3.5 sm:p-5 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <span className="w-2 h-2 rounded-full bg-[#F06522] animate-ping shrink-0" />
@@ -804,10 +753,10 @@ export const SellerDashboard: React.FC = () => {
               )}
 
               {/* Recent History of at least 3 Completed Orders */}
-              <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-gray-100 shadow-xs space-y-3.5">
+              <div className="bg-white rounded-2xl sm:rounded-2xl p-4 sm:p-6 border border-gray-100 shadow-xs space-y-3.5">
                 <div className="flex items-center justify-between pb-2 border-b border-gray-100">
                   <div className="flex items-center space-x-2">
-                    <PackageCheck className="w-4 h-4 text-[#00A896]" />
+                    <PackageCheck className="w-4 h-4 text-[#056B4E]" />
                     <h3 className="text-xs sm:text-base font-bold text-gray-900">
                       Recent Completed Orders History ({recentCompletedOrders.length})
                     </h3>
@@ -817,7 +766,7 @@ export const SellerDashboard: React.FC = () => {
 
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-gradient-to-r from-[#006D5B] to-[#008B7A] text-white uppercase text-[10px] font-bold tracking-wider">
+                    <thead className="bg-gradient-to-r from-[#0A2E23] to-[#03523B] text-white uppercase text-[10px] font-bold tracking-wider">
                       <tr>
                         <th className="py-3 px-3.5 font-bold">Order #</th>
                         <th className="py-3 px-3 font-bold">Delivered Time</th>
@@ -858,7 +807,7 @@ export const SellerDashboard: React.FC = () => {
                                 setSelectedOrderDetails(ord);
                                 setActiveTab('orders');
                               }}
-                              className="text-[#00A896] hover:underline font-bold cursor-pointer"
+                              className="text-[#056B4E] hover:underline font-bold cursor-pointer"
                             >
                               Inspect
                             </button>
@@ -883,8 +832,8 @@ export const SellerDashboard: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center space-x-2">
-                    <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-                    <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                    <span className="w-1.5 h-5 sm:h-6 bg-[#056B4E] rounded-full"></span>
+                    <h2 className="text-lg sm:text-2xl font-bold text-gray-900 tracking-tight">
                       Manage Store Products ({sellerProducts.length})
                     </h2>
                   </div>
@@ -898,11 +847,16 @@ export const SellerDashboard: React.FC = () => {
                     setProdSellingPrice('1500');
                     setProdStock('50');
                     setProdDiscount('');
+                    setProdSizes('');
+                    setProdColors('');
+                    setProdVariationAttributes('');
+                    setProdVariants([]);
+                    setProdGalleryImages([]);
                     setProdUnit('1 kg');
                     setMeasurementCategory('weight');
                     setShowAddProductModal(true);
                   }}
-                  className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-2.5 px-4 rounded-2xl text-xs transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 shrink-0"
+                  className="bg-[#056B4E] hover:bg-[#03523B] text-white font-bold py-2.5 px-4 rounded-2xl text-xs transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer active:scale-95 shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   <span>+ Add New Product</span>
@@ -910,7 +864,7 @@ export const SellerDashboard: React.FC = () => {
               </div>
 
               {/* Filter & Search Bar with Category Selector Pills */}
-              <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-2.5">
+              <div className="bg-white p-3 sm:p-4 rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs space-y-2.5">
                 <div className="relative">
                   <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -918,7 +872,7 @@ export const SellerDashboard: React.FC = () => {
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     placeholder="Search product by name, measurement, category..."
-                    className="w-full pl-9 pr-3.5 py-2 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#00A896] focus:bg-white"
+                    className="w-full pl-9 pr-3.5 py-2 bg-gray-50 border border-gray-200 rounded-2xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white"
                   />
                 </div>
 
@@ -932,7 +886,7 @@ export const SellerDashboard: React.FC = () => {
                         onClick={() => setSelectedProductCategory(cat)}
                         className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 ${
                           isSelected
-                            ? 'bg-[#00A896] text-white shadow-xs'
+                            ? 'bg-[#056B4E] text-white shadow-xs'
                             : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                         }`}
                       >
@@ -944,10 +898,10 @@ export const SellerDashboard: React.FC = () => {
               </div>
 
               {/* Products Table */}
-              <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-gradient-to-r from-[#006D5B] to-[#008B7A] text-white uppercase text-[10px] font-bold tracking-wider">
+                    <thead className="bg-gradient-to-r from-[#0A2E23] to-[#03523B] text-white uppercase text-[10px] font-bold tracking-wider">
                       <tr>
                         <th className="py-3 px-3 sm:px-4 font-bold">Product</th>
                         <th className="py-3 px-3 font-bold">Category & Unit</th>
@@ -996,7 +950,7 @@ export const SellerDashboard: React.FC = () => {
 
                             {/* Selling Price & Margin */}
                             <td className="py-3 px-3 whitespace-nowrap">
-                              <span className="font-extrabold text-[#00A896] text-sm">
+                              <span className="font-extrabold text-[#056B4E] text-sm">
                                 {prod.price.toLocaleString()} RWF
                               </span>
                               <div className="text-[10px] text-emerald-600 font-semibold">
@@ -1035,7 +989,7 @@ export const SellerDashboard: React.FC = () => {
                                     : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
                                 }`}
                               >
-                                {prod.status === 'Enabled' ? '● Enabled' : '○ Disabled'}
+                                {prod.status === 'Enabled' ? 'Enabled' : 'Disabled'}
                               </button>
                             </td>
 
@@ -1044,17 +998,13 @@ export const SellerDashboard: React.FC = () => {
                               <div className="flex items-center justify-end space-x-1">
                                 <button
                                   onClick={() => handleOpenEditProduct(prod)}
-                                  className="p-1.5 rounded-xl text-gray-500 hover:text-[#00A896] hover:bg-[#E6F7F5] transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-xl text-gray-500 hover:text-[#056B4E] hover:bg-[#EAF8F2] transition-colors cursor-pointer"
                                   title="Edit Product, Measurement Unit, Price, Discount, Stock"
                                 >
                                   <Edit3 className="w-4 h-4" />
                                 </button>
                                 <button
-                                  onClick={() => {
-                                    if (window.confirm(`Delete product "${prod.name}"?`)) {
-                                      void deleteProduct(prod.id).catch(() => undefined);
-                                    }
-                                  }}
+                                  onClick={() => setProductToDelete(prod)}
                                   className="p-1.5 rounded-xl text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                                   title="Delete Product"
                                 >
@@ -1082,8 +1032,8 @@ export const SellerDashboard: React.FC = () => {
               {/* Header Title */}
               <div className="space-y-0.5">
                 <div className="flex items-center space-x-2">
-                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-                  <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                  <span className="w-1.5 h-5 sm:h-6 bg-[#056B4E] rounded-full"></span>
+                  <h2 className="text-lg sm:text-2xl font-bold text-gray-900 tracking-tight">
                     Store Order Processing & Dispatch
                   </h2>
                 </div>
@@ -1095,7 +1045,7 @@ export const SellerDashboard: React.FC = () => {
                   onClick={() => setOrderFilterTab('all')}
                   className={`px-3 py-1.5 rounded-2xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     orderFilterTab === 'all'
-                      ? 'bg-[#00A896] text-white shadow-xs'
+                      ? 'bg-[#056B4E] text-white shadow-xs'
                       : 'bg-white border border-gray-200 text-gray-600'
                   }`}
                 >
@@ -1134,10 +1084,10 @@ export const SellerDashboard: React.FC = () => {
               </div>
 
               {/* Orders Table */}
-              <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl sm:rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-gradient-to-r from-[#006D5B] to-[#008B7A] text-white uppercase text-[10px] font-bold tracking-wider">
+                    <thead className="bg-gradient-to-r from-[#0A2E23] to-[#03523B] text-white uppercase text-[10px] font-bold tracking-wider">
                       <tr>
                         <th className="py-3 px-3 sm:px-4 font-bold">Order #</th>
                         <th className="py-3 px-3 font-bold">Customer & Location</th>
@@ -1154,7 +1104,7 @@ export const SellerDashboard: React.FC = () => {
                         <tr 
                           key={ord.id}
                           onClick={() => setSelectedOrderDetails(ord)}
-                          className="hover:bg-[#E6F7F5]/30 transition-colors cursor-pointer"
+                          className="hover:bg-[#EAF8F2]/30 transition-colors cursor-pointer"
                         >
                           <td className="py-3 px-3 sm:px-4 font-bold text-gray-900">{ord.orderNumber}</td>
                           <td className="py-3 px-3">
@@ -1162,7 +1112,7 @@ export const SellerDashboard: React.FC = () => {
                             <div className="text-[10px] text-gray-400 line-clamp-1 max-w-[120px] sm:max-w-none">{ord.deliveryAddress}</div>
                           </td>
                           <td className="py-3 px-3">{ord.items.length} items</td>
-                          <td className="py-3 px-3 font-extrabold text-[#00A896]">
+                          <td className="py-3 px-3 font-extrabold text-[#056B4E]">
                             {ord.totalPrice.toLocaleString()} RWF
                           </td>
 
@@ -1214,7 +1164,7 @@ export const SellerDashboard: React.FC = () => {
                                 e.stopPropagation();
                                 setSelectedOrderDetails(ord);
                               }}
-                              className="text-[#00A896] hover:underline font-bold"
+                              className="text-[#056B4E] hover:underline font-bold"
                             >
                               Review →
                             </button>
@@ -1233,14 +1183,14 @@ export const SellerDashboard: React.FC = () => {
               TAB 4: WHOLESALE CREDIT
              ======================================================== */}
           {activeTab === 'wholesale' && (
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in duration-150">
+            <div className="bg-white rounded-2xl sm:rounded-2xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in duration-150">
               <div className="flex items-center justify-between pb-3 border-b border-gray-100">
                 <h2 className="text-base sm:text-lg font-bold text-[#13221C]">
-                  Wholesale Customer Accounts (Musanze B2B)
+                  Wholesale Customer Accounts
                 </h2>
                 <button
                   onClick={() => showToast('New wholesale customer registration form opened', 'info')}
-                  className="bg-[#00A896] hover:bg-[#008B7A] text-white px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+                  className="bg-[#056B4E] hover:bg-[#03523B] text-white px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
                 >
                   + Add Client
                 </button>
@@ -1279,7 +1229,7 @@ export const SellerDashboard: React.FC = () => {
                     <div className="flex items-center space-x-2 pt-1">
                       <button
                         onClick={() => recordWholesaleRepayment(acc.id, 50000)}
-                        className="bg-[#00A896] hover:bg-[#008B7A] text-white px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+                        className="bg-[#056B4E] hover:bg-[#03523B] text-white px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
                       >
                         + Record 50,000 RWF MoMo Payment
                       </button>
@@ -1294,256 +1244,585 @@ export const SellerDashboard: React.FC = () => {
               TAB 5: SHOP SETTINGS & MOMO PAY
              ======================================================== */}
           {activeTab === 'settings' && (
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6 animate-in fade-in duration-150">
-              
-              <div className="space-y-0.5 pb-2 border-b border-gray-100">
-                <div className="flex items-center space-x-2">
-                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-                  <h2 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
-                    Shop Configuration & Payment Settings
+            <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-150">
+              {/* Settings Page Header */}
+              <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#056B4E]">
+                      <Settings className="h-3.5 w-3.5" />
+                      Store configuration
+                    </span>
+                    {hasUnsavedSettings && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        Unsaved changes
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                    Shop settings
                   </h2>
+                  <p className="max-w-2xl text-xs leading-relaxed text-slate-500">
+                    Manage storefront images, opening hours, and MTN MoMo payment details in organized tables.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-bold">
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                      settingsIsOpen ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                    }`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${settingsIsOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                      {settingsIsOpen ? 'Open' : 'Paused'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
+                      <Clock className="h-3 w-3 text-[#056B4E]" />
+                      {settingsOpenTime} – {settingsCloseTime}
+                    </span>
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                      configuredImagesCount === 2 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                    }`}>
+                      Images: {configuredImagesCount}/2
+                    </span>
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                      configuredMomoCount === 2 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                    }`}>
+                      MoMo: {configuredMomoCount === 2 ? 'Ready' : 'Setup needed'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  {hasUnsavedSettings && (
+                    <button
+                      type="button"
+                      onClick={handleResetSettings}
+                      disabled={isSavingSettings}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    form="seller-shop-settings"
+                    disabled={isSavingSettings}
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#056B4E] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#03523B] cursor-pointer active:scale-95 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{isSavingSettings ? 'Saving…' : 'Save changes'}</span>
+                  </button>
                 </div>
               </div>
 
-              <form onSubmit={handleSaveSettings} className="space-y-5">
-                
-                {/* 1. Storefront Front & Banner Images */}
-                <div className="space-y-2.5">
-                  <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-1.5">
-                    <Store className="w-4 h-4 text-[#00A896]" />
-                    <span>Storefront Images (Front Banner & Logo)</span>
-                  </h3>
+              <form id="seller-shop-settings" onSubmit={handleSaveSettings} className="space-y-4 sm:space-y-5">
+                {/* Hidden native file inputs */}
+                <input
+                  type="file"
+                  ref={bannerImageInputRef}
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setSettingsBannerImage(reader.result);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+                <input
+                  type="file"
+                  ref={logoImageInputRef}
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setSettingsLogoImage(reader.result);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Banner Cover Photo */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="block text-xs font-semibold text-gray-700">
-                          Banner Cover Photo
-                        </label>
-                        <span className="text-[10px] text-[#00A896] font-bold">Device Upload / URL</span>
+                {/* Table 1: Storefront Images (Compact Thumbnails) */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-[#056B4E]">
+                        <Store className="h-4 w-4" />
                       </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Storefront images</h3>
+                        <p className="text-[11px] text-slate-500">Upload from your device or paste an image link. Click a thumbnail to preview full size.</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                      {configuredImagesCount} / 2 configured
+                    </span>
+                  </div>
 
-                      {/* Hidden native file input for Banner */}
-                      <input
-                        type="file"
-                        ref={bannerImageInputRef}
-                        accept="image/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onload = () => {
-                              if (typeof reader.result === 'string') {
-                                setSettingsBannerImage(reader.result);
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          }
-                        }}
-                        className="hidden"
-                      />
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-left text-xs">
+                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
+                        <tr>
+                          <th className="px-4 py-2.5">Image asset</th>
+                          <th className="px-3 py-2.5">Preview</th>
+                          <th className="px-3 py-2.5">Image URL / source</th>
+                          <th className="px-3 py-2.5 text-center">Status</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {/* Banner Row */}
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-slate-900">Banner cover photo</div>
+                            <div className="text-[10px] text-slate-500">Wide header · 16:5 ratio recommended</div>
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (settingsBannerImage.trim()) {
+                                  setSettingsImagePreview({
+                                    src: settingsBannerImage,
+                                    title: `${currentShop?.name || 'Shop'} — Banner Cover Photo`
+                                  });
+                                }
+                              }}
+                              disabled={!settingsBannerImage.trim()}
+                              className="group relative block h-10 w-20 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition hover:ring-2 hover:ring-[#056B4E]/40 disabled:cursor-default disabled:hover:ring-0 cursor-pointer"
+                              title={settingsBannerImage.trim() ? 'Click to preview full banner' : 'No banner uploaded yet'}
+                            >
+                              <ShopImage
+                                src={settingsBannerImage}
+                                name={`${currentShop?.name || 'Shop'} banner`}
+                                className="h-full w-full object-cover"
+                                compact
+                              />
+                              {settingsBannerImage.trim() && (
+                                <span className="absolute inset-0 flex items-center justify-center bg-slate-900/0 text-white opacity-0 transition group-hover:bg-slate-900/35 group-hover:opacity-100">
+                                  <Eye className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                            </button>
+                          </td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="text"
+                              value={settingsBannerImage}
+                              onChange={(e) => setSettingsBannerImage(e.target.value)}
+                              placeholder="Paste banner image URL (https://...)"
+                              className="w-full min-w-[210px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsBannerImage.trim()
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              <span className={`h-1.5 w-1.5 rounded-full ${settingsBannerImage.trim() ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                              {settingsBannerImage.trim() ? 'Set' : 'Missing'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => bannerImageInputRef.current?.click()}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#056B4E]/25 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#056B4E] transition hover:bg-emerald-100 cursor-pointer"
+                              >
+                                <Camera className="h-3.5 w-3.5" />
+                                Upload
+                              </button>
+                              {settingsBannerImage.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsBannerImage('')}
+                                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 transition hover:bg-rose-100 cursor-pointer"
+                                  title="Clear banner image"
+                                  aria-label="Clear banner image"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
 
+                        {/* Logo Row */}
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-slate-900">Shop logo / front photo</div>
+                            <div className="text-[10px] text-slate-500">Square thumbnail · 1:1 ratio recommended</div>
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (settingsLogoImage.trim()) {
+                                  setSettingsImagePreview({
+                                    src: settingsLogoImage,
+                                    title: `${currentShop?.name || 'Shop'} — Logo / Front Photo`
+                                  });
+                                }
+                              }}
+                              disabled={!settingsLogoImage.trim()}
+                              className="group relative block h-10 w-10 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition hover:ring-2 hover:ring-[#056B4E]/40 disabled:cursor-default disabled:hover:ring-0 cursor-pointer"
+                              title={settingsLogoImage.trim() ? 'Click to preview full logo' : 'No logo uploaded yet'}
+                            >
+                              <ShopImage
+                                src={settingsLogoImage}
+                                name={`${currentShop?.name || 'Shop'} logo`}
+                                className="h-full w-full object-cover"
+                                compact
+                              />
+                              {settingsLogoImage.trim() && (
+                                <span className="absolute inset-0 flex items-center justify-center bg-slate-900/0 text-white opacity-0 transition group-hover:bg-slate-900/35 group-hover:opacity-100">
+                                  <Eye className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                            </button>
+                          </td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="text"
+                              value={settingsLogoImage}
+                              onChange={(e) => setSettingsLogoImage(e.target.value)}
+                              placeholder="Paste logo image URL (https://...)"
+                              className="w-full min-w-[210px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsLogoImage.trim()
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              <span className={`h-1.5 w-1.5 rounded-full ${settingsLogoImage.trim() ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                              {settingsLogoImage.trim() ? 'Set' : 'Missing'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => logoImageInputRef.current?.click()}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#056B4E]/25 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-[#056B4E] transition hover:bg-emerald-100 cursor-pointer"
+                              >
+                                <Camera className="h-3.5 w-3.5" />
+                                Upload
+                              </button>
+                              {settingsLogoImage.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsLogoImage('')}
+                                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 transition hover:bg-rose-100 cursor-pointer"
+                                  title="Clear logo image"
+                                  aria-label="Clear logo image"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Table 2: Store Profile & Operating Hours */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-[#056B4E]">
+                        <Clock className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Store hours & profile</h3>
+                        <p className="text-[11px] text-slate-500">Controls when customers can place orders and how your shop is introduced.</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                      Hours: {settingsOpenTime} – {settingsCloseTime}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-xs">
+                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
+                        <tr>
+                          <th className="w-52 px-4 py-2.5">Setting</th>
+                          <th className="px-3 py-2.5">Purpose</th>
+                          <th className="w-72 px-3 py-2.5">Value / control</th>
+                          <th className="w-28 px-4 py-2.5 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Shop headline / tagline</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Short slogan displayed on your storefront card</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="text"
+                              value={settingsTagline}
+                              onChange={(e) => setSettingsTagline(e.target.value)}
+                              placeholder="e.g. Fresh products, better life"
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsTagline.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              {settingsTagline.trim() ? 'Set' : 'Optional'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Opening hour</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Time your shop opens for daily orders</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="time"
+                              value={settingsOpenTime}
+                              onChange={(e) => setSettingsOpenTime(e.target.value)}
+                              className="w-full max-w-[160px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                              {settingsOpenTime || '--:--'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Closing hour</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Time your shop stops accepting daily orders</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="time"
+                              value={settingsCloseTime}
+                              onChange={(e) => setSettingsCloseTime(e.target.value)}
+                              className="w-full max-w-[160px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                              {settingsCloseTime || '--:--'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Immediate store state</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Manually pause or reopen orders at any time</td>
+                          <td className="px-3 py-3">
+                            <button
+                              type="button"
+                              onClick={() => setSettingsIsOpen(!settingsIsOpen)}
+                              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                                settingsIsOpen
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                  : 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                              }`}
+                            >
+                              <span className={`h-2 w-2 rounded-full ${settingsIsOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                              <span>{settingsIsOpen ? 'Accepting orders (Open)' : 'Temporarily paused (Closed)'}</span>
+                            </button>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsIsOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                            }`}>
+                              {settingsIsOpen ? 'Live' : 'Paused'}
+                            </span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Table 3: MTN MoMo Pay Settings */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-orange-50 text-[#F06522]">
+                        <CreditCard className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">MTN MoMo Pay merchant details</h3>
+                        <p className="text-[11px] text-slate-500">Shown to customers at checkout so payments go directly to your shop account.</p>
+                      </div>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      configuredMomoCount === 2 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {configuredMomoCount === 2 ? 'Ready for payments' : 'Complete required fields'}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-xs">
+                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
+                        <tr>
+                          <th className="w-52 px-4 py-2.5">Payment field</th>
+                          <th className="px-3 py-2.5">Purpose</th>
+                          <th className="w-72 px-3 py-2.5">Value / edit</th>
+                          <th className="w-28 px-4 py-2.5 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">MoMo Pay code</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Code customers dial to complete checkout</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="text"
+                              value={settingsMomoCode}
+                              onChange={(e) => setSettingsMomoCode(e.target.value)}
+                              placeholder="MoMo Pay code"
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-extrabold text-[#056B4E] focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsMomoCode.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {settingsMomoCode.trim() ? 'Configured' : 'Required'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Account name on MoMo</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Registered merchant name customers verify</td>
+                          <td className="px-3 py-3">
+                            <input
+                              type="text"
+                              value={settingsMomoName}
+                              onChange={(e) => setSettingsMomoName(e.target.value)}
+                              placeholder="Registered merchant account name"
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsMomoName.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {settingsMomoName.trim() ? 'Configured' : 'Required'}
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Notification phone (SMS)</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Phone receiving payment confirmation alerts</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <Phone className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="tel"
+                                value={settingsMomoPhone}
+                                onChange={(e) => setSettingsMomoPhone(e.target.value)}
+                                placeholder="+250 788 123 456"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-semibold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              settingsMomoPhone.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              {settingsMomoPhone.trim() ? 'Set' : 'Optional'}
+                            </span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Save Footer Bar */}
+                <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div className="text-xs text-slate-500">
+                    {hasUnsavedSettings ? (
+                      <span className="font-semibold text-amber-700">You have unsaved changes. Save to update your live storefront.</span>
+                    ) : (
+                      <span>All shop settings are saved and synced with your storefront.</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {hasUnsavedSettings && (
                       <button
                         type="button"
-                        onClick={() => bannerImageInputRef.current?.click()}
-                        className="w-full py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] border border-[#00A896]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                        onClick={handleResetSettings}
+                        disabled={isSavingSettings}
+                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-600 transition hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                       >
-                        <Camera className="w-3.5 h-3.5" />
-                        <span>Upload Banner from Device</span>
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Discard
                       </button>
-
-                      <input
-                        type="text"
-                        value={settingsBannerImage}
-                        onChange={(e) => setSettingsBannerImage(e.target.value)}
-                        placeholder="Or paste banner image URL (https://...)"
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
-                      />
-                      <div className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
-                        <ShopImage src={settingsBannerImage} name={`${currentShop?.name || 'Shop'} banner`} className="w-full h-full object-cover" />
-                      </div>
-                    </div>
-
-                    {/* Shop Logo Photo */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="block text-xs font-semibold text-gray-700">
-                          Shop Logo / Front Photo
-                        </label>
-                        <span className="text-[10px] text-[#00A896] font-bold">Device Upload / URL</span>
-                      </div>
-
-                      {/* Hidden native file input for Logo */}
-                      <input
-                        type="file"
-                        ref={logoImageInputRef}
-                        accept="image/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onload = () => {
-                              if (typeof reader.result === 'string') {
-                                setSettingsLogoImage(reader.result);
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          }
-                        }}
-                        className="hidden"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => logoImageInputRef.current?.click()}
-                        className="w-full py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] border border-[#00A896]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
-                      >
-                        <Camera className="w-3.5 h-3.5" />
-                        <span>Upload Logo from Device</span>
-                      </button>
-
-                      <input
-                        type="text"
-                        value={settingsLogoImage}
-                        onChange={(e) => setSettingsLogoImage(e.target.value)}
-                        placeholder="Or paste logo image URL (https://...)"
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
-                      />
-                      <div className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-gray-100 border border-gray-200 flex items-center justify-center">
-                        <ShopImage src={settingsLogoImage} name={`${currentShop?.name || 'Shop'} logo`} className="h-full w-24 rounded-xl object-cover sm:w-28" />
-                      </div>
-                    </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={isSavingSettings}
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#056B4E] px-5 text-xs font-bold text-white shadow-sm transition hover:bg-[#03523B] cursor-pointer active:scale-95 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>{isSavingSettings ? 'Saving…' : 'Save shop settings'}</span>
+                    </button>
                   </div>
                 </div>
-
-                {/* 2. Opening & Closing Hours (Used for ordering availability) */}
-                <div className="space-y-2.5 pt-3 border-t border-gray-100">
-                  <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-1.5">
-                    <Clock className="w-4 h-4 text-[#00A896]" />
-                    <span>Opening & Closing Hours (Order Availability)</span>
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Opening Hour
-                      </label>
-                      <input
-                        type="time"
-                        value={settingsOpenTime}
-                        onChange={(e) => setSettingsOpenTime(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold focus:outline-none focus:border-[#00A896]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Closing Hour
-                      </label>
-                      <input
-                        type="time"
-                        value={settingsCloseTime}
-                        onChange={(e) => setSettingsCloseTime(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold focus:outline-none focus:border-[#00A896]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Immediate Store State
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setSettingsIsOpen(!settingsIsOpen)}
-                        className={`w-full py-2.5 px-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                          settingsIsOpen
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-800 border border-rose-300'
-                        }`}
-                      >
-                        {settingsIsOpen ? '🟢 Accepting Orders (Open)' : '🔴 Temporarily Paused (Closed)'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. MTN MoMo Pay Settings */}
-                <div className="space-y-2.5 pt-3 border-t border-gray-100">
-                  <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-1.5">
-                    <CreditCard className="w-4 h-4 text-[#F06522]" />
-                    <span>MTN MoMo Pay Merchant Settings</span>
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        MoMo Pay Merchant Code
-                      </label>
-                      <input
-                        type="text"
-                        value={settingsMomoCode}
-                        onChange={(e) => setSettingsMomoCode(e.target.value)}
-                        placeholder="e.g. 543210"
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-extrabold text-[#00A896] focus:outline-none focus:border-[#00A896]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Account Name on MoMo
-                      </label>
-                      <input
-                        type="text"
-                        value={settingsMomoName}
-                        onChange={(e) => setSettingsMomoName(e.target.value)}
-                        placeholder="e.g. FRESH MARKET MUSANZE"
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold focus:outline-none focus:border-[#00A896]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Notification Phone for SMS
-                      </label>
-                      <input
-                        type="tel"
-                        value={settingsMomoPhone}
-                        onChange={(e) => setSettingsMomoPhone(e.target.value)}
-                        placeholder="+250 788 123 456"
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-semibold focus:outline-none focus:border-[#00A896]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Store Tagline */}
-                  <div className="pt-2">
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Shop Headline / Tagline
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsTagline}
-                      onChange={(e) => setSettingsTagline(e.target.value)}
-                      placeholder="e.g. Fresh products, better life"
-                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-medium focus:outline-none focus:border-[#00A896]"
-                    />
-                  </div>
-                </div>
-
-                {/* Save Button */}
-                <div className="pt-3 border-t border-gray-100 flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={isSavingSettings}
-                    className="bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-3 px-6 rounded-2xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95 disabled:cursor-wait disabled:opacity-60"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{isSavingSettings ? 'Saving...' : 'Save Shop Settings & MoMo Code'}</span>
-                  </button>
-                </div>
-
               </form>
+
+              {/* Lightweight Image Preview Modal */}
+              {settingsImagePreview && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+                  onClick={() => setSettingsImagePreview(null)}
+                >
+                  <div
+                    className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-200"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                      <span className="text-sm font-bold text-slate-900">{settingsImagePreview.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsImagePreview(null)}
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                        aria-label="Close image preview"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="flex max-h-[65vh] items-center justify-center bg-slate-100 p-4">
+                      <ShopImage
+                        src={settingsImagePreview.src}
+                        name={settingsImagePreview.title}
+                        className="max-h-[58vh] w-auto rounded-xl object-contain shadow-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1557,7 +1836,7 @@ export const SellerDashboard: React.FC = () => {
       {(showAddProductModal || editingProduct) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div 
-            className="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl border border-gray-100 max-h-[92vh] overflow-y-auto"
+            className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 space-y-4 shadow-2xl border border-gray-100 max-h-[92vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
@@ -1589,7 +1868,7 @@ export const SellerDashboard: React.FC = () => {
                   placeholder="e.g. Rwandan Organic Honey 1kg or Kinigi Irish Potatoes"
                   value={prodName}
                   onChange={(e) => setProdName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                 />
               </div>
 
@@ -1599,7 +1878,7 @@ export const SellerDashboard: React.FC = () => {
                 <select
                   value={prodCategory}
                   onChange={(e) => setProdCategory(e.target.value as any)}
-                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                 >
                   <option value="Vegetables">Vegetables</option>
                   <option value="Fruits">Fruits</option>
@@ -1633,7 +1912,7 @@ export const SellerDashboard: React.FC = () => {
                       onClick={() => setMeasurementCategory(mCat.id as any)}
                       className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                         measurementCategory === mCat.id
-                          ? 'bg-[#00A896] text-white shadow-xs'
+                          ? 'bg-[#056B4E] text-white shadow-xs'
                           : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'
                       }`}
                     >
@@ -1652,8 +1931,8 @@ export const SellerDashboard: React.FC = () => {
                         onClick={() => setProdUnit(u)}
                         className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                           prodUnit === u
-                            ? 'bg-[#00A896] text-white font-bold shadow-xs'
-                            : 'bg-white border border-gray-200 text-gray-700 hover:border-[#00A896]'
+                            ? 'bg-[#056B4E] text-white font-bold shadow-xs'
+                            : 'bg-white border border-gray-200 text-gray-700 hover:border-[#056B4E]'
                         }`}
                       >
                         {u}
@@ -1671,7 +1950,7 @@ export const SellerDashboard: React.FC = () => {
                       value={prodUnit}
                       onChange={(e) => setProdUnit(e.target.value)}
                       placeholder="e.g. 1 kg, 500 g, 1 basket, 6 pieces"
-                      className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896] font-bold text-gray-900"
+                      className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-bold text-gray-900"
                     />
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg shrink-0">
                       Unit: {prodUnit || 'Not set'}
@@ -1696,7 +1975,7 @@ export const SellerDashboard: React.FC = () => {
                       value={prodPurchasePrice}
                       onChange={(e) => setProdPurchasePrice(e.target.value)}
                       placeholder="1000"
-                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                     />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-[10px]">RWF</span>
                   </div>
@@ -1713,7 +1992,7 @@ export const SellerDashboard: React.FC = () => {
                       value={prodSellingPrice}
                       onChange={(e) => setProdSellingPrice(e.target.value)}
                       placeholder="1500"
-                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896] font-bold text-[#00A896]"
+                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E] font-bold text-[#056B4E]"
                     />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-[10px]">RWF</span>
                   </div>
@@ -1730,21 +2009,19 @@ export const SellerDashboard: React.FC = () => {
                     value={prodStock}
                     onChange={(e) => setProdStock(e.target.value)}
                     placeholder="50"
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">Discount Percentage</label>
                   <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     value={prodDiscount}
                     onChange={(e) => setProdDiscount(e.target.value)}
                     placeholder="e.g. 15"
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                   />
                 </div>
               </div>
@@ -1753,7 +2030,7 @@ export const SellerDashboard: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block font-bold text-gray-700">Product Image *</label>
-                  <span className="text-[10px] text-[#00A896] font-bold">Device Upload & Camera Supported</span>
+                  <span className="text-[10px] text-[#056B4E] font-bold">Device Upload & Camera Supported</span>
                 </div>
 
                 {/* Hidden native file input for Product */}
@@ -1780,7 +2057,7 @@ export const SellerDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => prodImageInputRef.current?.click()}
-                    className="w-full py-2 px-3 bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] border border-[#00A896]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                    className="w-full py-2 px-3 bg-[#EAF8F2] hover:bg-[#D1EFE3] text-[#056B4E] border border-[#056B4E]/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span>Upload Photo from Device / Camera</span>
@@ -1794,7 +2071,7 @@ export const SellerDashboard: React.FC = () => {
                     value={prodImage}
                     onChange={(e) => setProdImage(e.target.value)}
                     placeholder="Or paste image URL (https://...)"
-                    className="flex-1 px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#00A896]"
+                    className="flex-1 px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E]"
                   />
                   <img
                     src={prodImage || undefined}
@@ -1807,6 +2084,58 @@ export const SellerDashboard: React.FC = () => {
                 </div>
               </div>
 
+              <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block font-bold text-gray-800">Product gallery</label>
+                    <p className="text-[10px] text-gray-500">Add extra photos customers can browse.</p>
+                  </div>
+                  <button type="button" onClick={() => prodGalleryInputRef.current?.click()} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-[11px] font-bold text-gray-700 hover:bg-gray-100">Add photos</button>
+                </div>
+                <input ref={prodGalleryInputRef} type="file" accept="image/*" multiple className="hidden" onChange={async (event) => {
+                  const files = [...(event.target.files || [])];
+                  try {
+                    const images = await Promise.all(files.map(imageFileToDataUrl));
+                    setProdGalleryImages((current) => [...current, ...images].slice(0, 20));
+                  }
+                  catch (error) { showToast(error instanceof Error ? error.message : 'Could not read selected photos.', 'error'); }
+                  event.target.value = '';
+                }} />
+                {prodGalleryImages.length > 0 && <div className="flex gap-2 overflow-x-auto">{prodGalleryImages.map((source, index) => <div key={`${index}-${source.slice(0, 32)}`} className="relative h-14 w-14 shrink-0"><img src={source} alt={`Gallery image ${index + 1}`} className="h-full w-full rounded-lg border border-gray-200 bg-white object-cover" /><button type="button" aria-label="Remove photo" onClick={() => setProdGalleryImages((images) => images.filter((_, itemIndex) => itemIndex !== index))} className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-white text-rose-600 shadow"><X className="h-3 w-3" /></button></div>)}</div>}
+              </div>
+
+              <section className="space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3">
+                <div>
+                  <h4 className="text-sm font-bold text-gray-900">Product variations <span className="font-medium text-gray-500">(optional)</span></h4>
+                  <p className="mt-0.5 text-[10px] text-gray-500">Add one attribute per line, for example: Color: Black, White. Leave empty for a single-price product.</p>
+                </div>
+                <textarea
+                  rows={3}
+                  value={prodVariationAttributes}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setProdVariationAttributes(value);
+                    try { setProdVariants((previous) => buildVariationRows(parseVariationAttributes(value), previous, Number(prodSellingPrice) || 0, Number(prodStock) || 0)); }
+                    catch (error) { showToast(error instanceof Error ? error.message : 'Could not generate variations.', 'error'); }
+                  }}
+                  placeholder={'Color: Black, White\nSize: 40, 41, 42'}
+                  className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-[#056B4E]"
+                />
+                {parseVariationAttributes(prodVariationAttributes).length > 0 && <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+                  <table className="w-full min-w-[720px] text-left text-[11px]">
+                    <thead className="bg-gray-50 text-gray-500"><tr><th className="px-2.5 py-2">Options</th><th className="px-2.5 py-2">Price (RWF)</th><th className="px-2.5 py-2">Stock</th><th className="px-2.5 py-2">SKU</th><th className="px-2.5 py-2">Image</th><th className="px-2.5 py-2">Available</th></tr></thead>
+                    <tbody className="divide-y divide-gray-100">{prodVariants.map((variant, index) => <tr key={variant.id || JSON.stringify(variant.attributes)}>
+                      <td className="px-2.5 py-2 font-semibold text-gray-800">{Object.entries(variant.attributes).map(([key, value]) => `${key}: ${value}`).join(' · ')}</td>
+                      <td className="px-2.5 py-2"><input aria-label="Variation price" type="number" min="0" step="1" value={variant.price} onChange={(event) => setProdVariants((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, price: Number(event.target.value) } : row))} className="w-24 rounded-lg border border-gray-200 px-2 py-1.5" /></td>
+                      <td className="px-2.5 py-2"><input aria-label="Variation stock" type="number" min="0" step="1" value={variant.stock} onChange={(event) => setProdVariants((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, stock: Number(event.target.value) } : row))} className="w-20 rounded-lg border border-gray-200 px-2 py-1.5" /></td>
+                      <td className="px-2.5 py-2"><input aria-label="Variation SKU" type="text" value={variant.sku || ''} onChange={(event) => setProdVariants((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, sku: event.target.value } : row))} className="w-28 rounded-lg border border-gray-200 px-2 py-1.5" /></td>
+                      <td className="px-2.5 py-2"><label className="cursor-pointer rounded-lg border border-gray-200 px-2 py-1.5 text-gray-600">{variant.image ? 'Change' : 'Upload'}<input aria-label="Variation image" type="file" accept="image/*" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; if (file) { try { const source = await imageFileToDataUrl(file); setProdVariants((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, image: source } : row)); } catch { showToast('Could not read variation image.', 'error'); } } event.target.value = ''; }} /></label></td>
+                      <td className="px-2.5 py-2"><input aria-label="Variation available" type="checkbox" checked={variant.isAvailable} onChange={(event) => setProdVariants((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, isAvailable: event.target.checked } : row))} className="h-4 w-4 accent-[#056B4E]" /></td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>}
+              </section>
+
               {/* Description */}
               <div>
                 <label className="block font-bold text-gray-700 mb-1">Description</label>
@@ -1815,7 +2144,7 @@ export const SellerDashboard: React.FC = () => {
                   value={prodDescription}
                   onChange={(e) => setProdDescription(e.target.value)}
                   placeholder="Tell customers about quality, origin, farm-freshness..."
-                  className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                 />
               </div>
 
@@ -1832,7 +2161,7 @@ export const SellerDashboard: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="w-1/2 py-2.5 rounded-xl bg-[#00A896] hover:bg-[#008B7A] text-white font-bold cursor-pointer shadow-md transition-all active:scale-95"
+                  className="w-1/2 py-2.5 rounded-xl bg-[#056B4E] hover:bg-[#03523B] text-white font-bold cursor-pointer shadow-md transition-all active:scale-95"
                 >
                   {editingProduct ? 'Save Changes' : 'Publish Product'}
                 </button>
@@ -1848,7 +2177,7 @@ export const SellerDashboard: React.FC = () => {
       {selectedOrderDetails && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div 
-            className="bg-white rounded-3xl max-w-xl w-full p-4 sm:p-6 space-y-4 shadow-2xl border border-gray-100 max-h-[92vh] overflow-y-auto"
+            className="bg-white rounded-2xl max-w-xl w-full p-4 sm:p-6 space-y-4 shadow-2xl border border-gray-100 max-h-[92vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -1867,12 +2196,12 @@ export const SellerDashboard: React.FC = () => {
             </div>
 
             {/* Customer Details Box */}
-            <div className="bg-[#E6F7F5]/40 border border-[#00A896]/20 p-3.5 rounded-2xl space-y-2 text-xs">
+            <div className="bg-[#EAF8F2]/40 border border-[#056B4E]/20 p-3.5 rounded-2xl space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-[#00A896] uppercase text-[10px] tracking-wider">Customer Information</span>
+                <span className="font-bold text-[#056B4E] uppercase text-[10px] tracking-wider">Customer Information</span>
                 <a
                   href={`tel:${selectedOrderDetails.customerPhone}`}
-                  className="inline-flex items-center space-x-1 bg-[#00A896] text-white px-2.5 py-1 rounded-xl font-bold cursor-pointer hover:bg-[#008B7A]"
+                  className="inline-flex items-center space-x-1 bg-[#056B4E] text-white px-2.5 py-1 rounded-xl font-bold cursor-pointer hover:bg-[#03523B]"
                 >
                   <Phone className="w-3 h-3" />
                   <span>Call Client</span>
@@ -1891,7 +2220,7 @@ export const SellerDashboard: React.FC = () => {
               <div>
                 <span className="text-gray-400 text-[10px]">Delivery Location:</span>
                 <div className="font-medium text-gray-700 flex items-center space-x-1">
-                  <MapPin className="w-3.5 h-3.5 text-[#00A896] shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-[#056B4E] shrink-0" />
                   <span>{selectedOrderDetails.deliveryAddress}</span>
                 </div>
               </div>
@@ -1932,12 +2261,13 @@ export const SellerDashboard: React.FC = () => {
               <div className="font-bold text-gray-900">Purchased Items</div>
               <div className="border border-gray-100 rounded-2xl overflow-hidden divide-y divide-gray-50">
                 {selectedOrderDetails.items.map((item, idx) => (
-                  <div key={idx} className="p-2.5 flex items-center justify-between">
+                  <div key={`${item.product.id}-${item.variantId || idx}`} className="p-2.5 flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <img src={item.product.image || undefined} alt={item.product.name} className="w-8 h-8 rounded-lg object-contain bg-gray-50" />
                       <div>
                         <div className="font-bold text-gray-800">{item.product.name}</div>
                         <div className="text-[10px] text-gray-400">{item.product.unit || '1 unit'} · {item.quantity} qty</div>
+                        {item.selectedAttributes && <div className="text-[10px] text-gray-500">{Object.entries(item.selectedAttributes).map(([name, value]) => `${name}: ${value}`).join(' · ')}</div>}
                       </div>
                     </div>
                     <div className="font-extrabold text-gray-900">
@@ -1946,6 +2276,12 @@ export const SellerDashboard: React.FC = () => {
                   </div>
                 ))}
               </div>
+              {selectedOrderDetails.notes && (
+                <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+                  <span className="font-bold">Customer notes and product options:</span>
+                  <p className="mt-1 whitespace-pre-line">{selectedOrderDetails.notes}</p>
+                </div>
+              )}
 
               {/* Price Breakdown */}
               <div className="p-3 bg-gray-50 rounded-2xl space-y-1 text-xs">
@@ -1959,7 +2295,7 @@ export const SellerDashboard: React.FC = () => {
                 </div>
                 <div className="flex justify-between font-extrabold text-gray-900 text-sm pt-1 border-t border-gray-200">
                   <span>Total Order Amount</span>
-                  <span className="text-[#00A896]">{selectedOrderDetails.totalPrice.toLocaleString()} RWF</span>
+                  <span className="text-[#056B4E]">{selectedOrderDetails.totalPrice.toLocaleString()} RWF</span>
                 </div>
               </div>
             </div>
@@ -2047,7 +2383,7 @@ export const SellerDashboard: React.FC = () => {
                       updateOrderStatus(selectedOrderDetails.id, 'Accepted');
                       setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Accepted' });
                     }}
-                    className="flex-1 py-2.5 px-3 bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold rounded-xl cursor-pointer"
+                    className="flex-1 py-2.5 px-3 bg-[#056B4E] hover:bg-[#03523B] text-white text-xs font-bold rounded-xl cursor-pointer"
                   >
                     Accept Order
                   </button>
@@ -2059,7 +2395,7 @@ export const SellerDashboard: React.FC = () => {
                       updateOrderStatus(selectedOrderDetails.id, 'Preparing');
                       setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Preparing' });
                     }}
-                    className="flex-1 py-2.5 px-3 bg-[#00A896] hover:bg-[#008B7A] text-white text-xs font-bold rounded-xl cursor-pointer"
+                    className="flex-1 py-2.5 px-3 bg-[#056B4E] hover:bg-[#03523B] text-white text-xs font-bold rounded-xl cursor-pointer"
                   >
                     Start Preparing
                   </button>
@@ -2093,12 +2429,7 @@ export const SellerDashboard: React.FC = () => {
 
                 {selectedOrderDetails.status !== 'Cancelled' && selectedOrderDetails.status !== 'Delivered' && (
                   <button
-                    onClick={() => {
-                      if (window.confirm('Cancel this order?')) {
-                        cancelOrder(selectedOrderDetails.id);
-                        setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Cancelled' });
-                      }
-                    }}
+                    onClick={() => setConfirmCancelOrder(selectedOrderDetails)}
                     className="py-2.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-xl cursor-pointer"
                   >
                     Cancel
@@ -2107,6 +2438,89 @@ export const SellerDashboard: React.FC = () => {
               </div>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Product Modal */}
+      {productToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => setProductToDelete(null)}
+        >
+          <div
+            className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900">Delete product?</h3>
+              <p className="text-xs leading-relaxed text-slate-500">
+                <span className="font-semibold text-slate-800">{productToDelete.name}</span> will be permanently removed from your store catalog.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setProductToDelete(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Keep product
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = productToDelete.id;
+                  setProductToDelete(null);
+                  void deleteProduct(targetId).catch(() => undefined);
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Cancel Order Modal */}
+      {confirmCancelOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => setConfirmCancelOrder(null)}
+        >
+          <div
+            className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900">Cancel order {confirmCancelOrder.orderNumber}?</h3>
+              <p className="text-xs leading-relaxed text-slate-500">
+                This will mark the order as cancelled and stop fulfillment.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCancelOrder(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Keep order
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = confirmCancelOrder;
+                  setConfirmCancelOrder(null);
+                  cancelOrder(target.id);
+                  if (selectedOrderDetails?.id === target.id) {
+                    setSelectedOrderDetails({ ...target, status: 'Cancelled' });
+                  }
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
+              >
+                Cancel order
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2120,7 +2534,7 @@ export const SellerDashboard: React.FC = () => {
           onClick={() => setPreviewProofModalUrl(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-4 sm:p-5 space-y-3 shadow-2xl relative"
+            className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-3 shadow-2xl relative"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
@@ -2144,10 +2558,10 @@ export const SellerDashboard: React.FC = () => {
               />
             </div>
 
-            <div className="p-3 bg-[#E6F7F5] rounded-2xl text-xs space-y-1">
+            <div className="p-3 bg-[#EAF8F2] rounded-2xl text-xs space-y-1">
               <div className="flex justify-between font-bold text-gray-800">
                 <span>Payment Mode:</span>
-                <span className="text-[#00A896]">MTN MoMo Rwanda</span>
+                <span className="text-[#056B4E]">MTN MoMo Rwanda</span>
               </div>
               <div className="flex justify-between text-gray-600 text-[11px]">
                 <span>Status:</span>
@@ -2157,7 +2571,7 @@ export const SellerDashboard: React.FC = () => {
 
             <button
               onClick={() => setPreviewProofModalUrl(null)}
-              className="w-full py-2.5 bg-[#00A896] text-white font-bold rounded-xl text-xs cursor-pointer"
+              className="w-full py-2.5 bg-[#056B4E] text-white font-bold rounded-xl text-xs cursor-pointer"
             >
               Close Preview
             </button>
@@ -2169,8 +2583,8 @@ export const SellerDashboard: React.FC = () => {
           SELLER MOBILE BOTTOM NAVIGATION BAR (FIXED BOTTOM DOCK)
           Mirrors the client bottom navigation experience for phone sellers.
          ======================================================== */}
-      <nav aria-label="Seller Navigation" className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200/80 px-2 py-1.5 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] lg:hidden">
-        <div className="flex items-center justify-around max-w-md mx-auto">
+      <nav aria-label="Seller Navigation" className="fixed bottom-3 left-1/2 z-40 w-[min(96vw,780px)] -translate-x-1/2 rounded-2xl border border-slate-200/90 bg-white/95 px-2 py-2 shadow-[0_12px_45px_rgba(15,23,42,0.18)] backdrop-blur-xl sm:bottom-5 sm:px-3">
+        <div className="flex items-center justify-around gap-1">
           {/* Overview */}
           <button
             onClick={() => {
@@ -2223,7 +2637,7 @@ export const SellerDashboard: React.FC = () => {
             <div className="relative">
               <Clock className={`w-5 h-5 transition-transform ${activeTab === 'orders' ? 'scale-110 text-[#056B4E]' : ''}`} />
               {pendingOrders.length > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 bg-[#F06522] text-white text-[9px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center animate-pulse">
+                <span className="absolute -top-1.5 -right-2.5 bg-[#F06522] text-white text-[9px] font-bold rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center animate-pulse">
                   {pendingOrders.length}
                 </span>
               )}

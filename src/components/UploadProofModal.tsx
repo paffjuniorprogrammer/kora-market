@@ -9,6 +9,7 @@ export const UploadProofModal: React.FC = () => {
     setUploadPaymentProofModalOrder,
     currentUser,
     loadOrders,
+    shops,
   } = useMarketplace();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -23,6 +24,7 @@ export const UploadProofModal: React.FC = () => {
   if (!uploadPaymentProofModalOrder) return null;
 
   const order = uploadPaymentProofModalOrder;
+  const momoCode = shops.find((shop) => shop.id === order.shopId)?.momoCode;
 
   const handleDeviceFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -96,7 +98,7 @@ export const UploadProofModal: React.FC = () => {
       onClick={() => setUploadPaymentProofModalOrder(null)}
     >
       <div 
-        className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[92vh] overflow-y-auto"
+        className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -126,8 +128,8 @@ export const UploadProofModal: React.FC = () => {
               <span>MTN Mobile Money / Airtel Money</span>
               <span className="text-[10px] bg-[#F06522] text-white px-2 py-0.5 rounded-full font-bold">MoMo Pay</span>
             </div>
-            <p>Send <strong>{order.totalPrice.toLocaleString()} RWF</strong> to Merchant Code: <code className="bg-white px-2 py-0.5 rounded font-mono font-bold text-[#13221C]">054 221</code> ({order.shopName})</p>
-            <p className="text-gray-500 text-[11px]">Dial: <strong>*182*8*1*054221*{order.totalPrice}#</strong></p>
+            <p>Send <strong>{order.totalPrice.toLocaleString()} RWF</strong> to the shop’s MoMo Pay code: <code className="bg-white px-2 py-0.5 rounded font-mono font-bold text-[#13221C]">{momoCode || 'Not provided'}</code> ({order.shopName})</p>
+            {momoCode && <p className="text-gray-500 text-[11px]">Dial: <strong>*182*8*1*{momoCode}*{order.totalPrice}#</strong></p>}
           </div>
 
           {/* Amount Breakdown */}

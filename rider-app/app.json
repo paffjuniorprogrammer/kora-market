@@ -16,7 +16,13 @@
           "locationWhenInUsePermission": "Kora Rider uses your location to offer nearby deliveries and guide you to pickup and dropoff."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "rider-orders"
+        }
+      ]
     ],
     "extra": {
       "eas": {

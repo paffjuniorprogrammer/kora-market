@@ -14,9 +14,23 @@ export interface Product {
   status: 'Enabled' | 'Disabled';
   discount?: string;
   description?: string;
+  sizes?: string[];
+  colors?: string[];
+  images?: string[];
+  variants?: ProductVariant[];
   rating?: number;
   reviewsCount?: number;
   isPopular?: boolean;
+}
+
+export interface ProductVariant {
+  id?: string;
+  sku?: string;
+  attributes: Record<string, string>;
+  price: number;
+  stock: number;
+  isAvailable: boolean;
+  image?: string;
 }
 
 export interface Shop {
@@ -34,12 +48,13 @@ export interface Shop {
   category: string;
   rating: number;
   reviewsCount: number;
+  viewCount?: number;
   openHours: string;
   openTime?: string; // e.g. "07:00"
   closeTime?: string; // e.g. "21:00"
   isOpen?: boolean;
-  momoCode?: string; // e.g. "543210"
-  momoName?: string; // e.g. "FRESH MARKET MUSANZE"
+  momoCode?: string;
+  momoName?: string;
   momoPhone?: string; // e.g. "+250 788 123 456"
   promoBadge?: string;
   status: 'Active' | 'Pending' | 'Suspended' | 'Rejected';
@@ -172,6 +187,12 @@ export interface OrderItem {
   product: Product;
   quantity: number;
   price: number;
+  selectedSize?: string;
+  selectedColor?: string;
+  cartKey?: string;
+  variantId?: string;
+  selectedAttributes?: Record<string, string>;
+  selectedImage?: string;
 }
 
 export type CartItem = OrderItem;
@@ -196,6 +217,7 @@ export interface Order {
   riderRating?: number;
   riderReview?: string;
   completedByCustomer?: boolean;
+  notes?: string;
 }
 
 export interface WholesaleAccount {
@@ -219,6 +241,7 @@ export interface DeliveryRuleConfig {
   supportWhatsapp?: string;
   supportEmail?: string;
   termsUrl?: string;
+  riderAgreementUrl?: string;
   privacyUrl?: string;
   refundPolicyUrl?: string;
 }
@@ -247,6 +270,7 @@ export interface ShopApplicationInput {
   landmark: string;
   momoMerchantCode: string;
   momoAccountName: string;
+  gpsCoordinates?: { latitude: number; longitude: number } | null;
   documents: ShopApplicationDocument[];
 }
 
@@ -280,6 +304,8 @@ export interface RiderApplication {
 export interface RiderApplicationInput {
   motorcyclePlate: string;
   nationalIdNumber: string;
+  agreementUrl: string;
+  agreementAccepted: boolean;
   documents: RiderApplicationDocument[];
 }
 

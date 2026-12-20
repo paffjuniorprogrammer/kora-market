@@ -9,7 +9,7 @@ interface RiderMapProps {
 export default function RiderMap({ coords, orders }: RiderMapProps) {
   return (
     <MapView
-      style={{ height: 220 }}
+      style={{ flex: 1, width: '100%' }}
       region={coords
         ? { ...coords, latitudeDelta: 0.08, longitudeDelta: 0.08 }
         : { latitude: -1.9441, longitude: 30.0619, latitudeDelta: 0.16, longitudeDelta: 0.16 }}

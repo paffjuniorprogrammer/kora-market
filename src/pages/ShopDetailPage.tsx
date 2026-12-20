@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ShopImage } from '../components/ShopImage';
+import { ProductDetailsModal } from '../components/ProductDetailsModal';
+import { ProductFavoriteButton } from '../components/ProductFavoriteButton';
+import { colorSwatch, productAvailableStock, productColorOptions, productPriceLabel } from '../lib/product';
+import type { Product } from '../types';
 import { 
   Star, 
   MapPin, 
@@ -19,7 +23,10 @@ export const ShopDetailPage: React.FC = () => {
     products, 
     addToCart, 
     setCurrentPage,
-    showToast
+    showToast,
+    rateShop,
+    recordShopView,
+    setIsCartOpen
   } = useMarketplace();
 
   const [searchProduct, setSearchProduct] = useState('');
@@ -28,14 +35,19 @@ export const ShopDetailPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [userRating, setUserRating] = useState(0);
   const [showMobileFilter, setShowMobileFilter] = useState(false);
+  const [detailsProduct, setDetailsProduct] = useState<Product | null>(null);
 
   const publicShops = shops.filter((entry) => entry.status === 'Active' && entry.isVerified);
   const shop = publicShops.find((entry) => entry.id === selectedShopId) || publicShops[0];
 
+  useEffect(() => {
+    if (shop) recordShopView(shop.id);
+  }, [shop?.id]);
+
   if (!shop) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-16 text-center space-y-4">
-        <div className="w-16 h-16 mx-auto rounded-3xl bg-emerald-50 text-[#00A896] flex items-center justify-center">
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 text-[#056B4E] flex items-center justify-center">
           <MapPin className="w-8 h-8" />
         </div>
         <h2 className="text-xl font-bold text-gray-900">No shop selected or found</h2>
@@ -44,7 +56,7 @@ export const ShopDetailPage: React.FC = () => {
         </p>
         <button
           onClick={() => setCurrentPage('shops')}
-          className="inline-flex items-center px-5 py-2.5 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+          className="inline-flex items-center px-5 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
         >
           Explore Verified Shops
         </button>
@@ -60,80 +72,104 @@ export const ShopDetailPage: React.FC = () => {
     const matchesSearch = product.name.toLowerCase().includes(searchProduct.toLowerCase()) ||
                           product.category.toLowerCase().includes(searchProduct.toLowerCase());
     const matchesCat = selectedCategory === 'All' || product.category.toLowerCase() === selectedCategory.toLowerCase();
-    const matchesMin = minPrice ? product.price >= Number(minPrice) : true;
-    const matchesMax = maxPrice ? product.price <= Number(maxPrice) : true;
+    const variantPrices = (product.variants || []).filter((variant) => variant.isAvailable).map((variant) => variant.price);
+    const lowestPrice = variantPrices.length ? Math.min(...variantPrices) : product.price;
+    const highestPrice = variantPrices.length ? Math.max(...variantPrices) : product.price;
+    const matchesMin = minPrice ? highestPrice >= Number(minPrice) : true;
+    const matchesMax = maxPrice ? lowestPrice <= Number(maxPrice) : true;
 
     return matchesSearch && matchesCat && matchesMin && matchesMax;
   });
 
-  const handleStarRating = (star: number) => {
-    setUserRating(star);
-    showToast(`Thank you for rating ${shop.name} ${star} stars!`);
+  const handleStarRating = async (star: number) => {
+    try {
+      await rateShop(shop.id, star);
+      setUserRating(star);
+    } catch (error) {
+      showToast(error instanceof Error ? `Could not save rating: ${error.message}` : 'Could not save your rating.', 'error');
+    }
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4 space-y-4 sm:space-y-6 pb-24">
+    <div className="market-page space-y-5 sm:space-y-6 pb-24">
       {/* Back button */}
       <div>
         <button
           onClick={() => setCurrentPage('shops')}
-          className="inline-flex items-center space-x-1.5 text-xs font-bold text-gray-500 hover:text-[#00A896] transition-colors cursor-pointer py-1"
+          className="inline-flex items-center space-x-1.5 text-xs font-semibold text-slate-500 hover:text-[#056B4E] transition-colors cursor-pointer py-1"
         >
           <ChevronLeft className="w-4 h-4" />
           <span>Back to All Shops</span>
         </button>
       </div>
 
-      {/* Shop Header Banner with Real Storefront Image */}
-      <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-r from-[#00A896] to-[#028090] text-white shadow-md">
-        <div className="absolute inset-0 opacity-20 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]"></div>
+      {/* Shop Header Banner with Uploaded Banner Image */}
+      <div className="relative overflow-hidden rounded-[1.75rem] border border-[#0A2E23] bg-[#0A2E23] text-white shadow-lg shadow-emerald-950/10">
+        {shop.bannerImage && (
+          <img
+            src={shop.bannerImage}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
+        <div
+          className={`absolute inset-0 ${
+            shop.bannerImage
+              ? 'bg-gradient-to-r from-[#0A2E23]/90 via-[#0A2E23]/70 to-[#0A2E23]/45'
+              : 'bg-gradient-to-r from-[#0A2E23] to-[#056B4E]'
+          }`}
+        />
 
-        <div className="relative z-10 p-4 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-          <div className="flex items-center space-x-3.5 sm:space-x-5">
+        <div className="relative z-10 flex flex-col justify-between gap-5 p-5 sm:p-8 md:flex-row md:items-center md:gap-8">
+          <div className="flex items-center gap-4 sm:gap-5">
             {/* Store Image / Logo */}
-            <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-white/60 shadow-lg shrink-0 bg-white">
-              <ShopImage src={shop.image} name={shop.name} className="w-full h-full object-cover" />
+            <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/25 bg-white shadow-md sm:h-20 sm:w-20">
+              <ShopImage src={shop.image} name={shop.name} className="h-full w-full object-cover" compact />
             </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center space-x-2">
-                <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
                   {shop.name}
                 </h1>
                 {shop.isVerified && (
-                  <span className="bg-white/90 text-[#00A896] px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold flex items-center space-x-1">
-                    <CheckCircle2 className="w-3 h-3 text-[#00A896]" />
+                  <span className="inline-flex items-center gap-1 rounded-md bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-[#056B4E]">
+                    <CheckCircle2 className="h-3 w-3 text-[#056B4E]" />
                     <span>Verified</span>
                   </span>
                 )}
-                <span className={`px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold ${
-                  (shop.isOpen ?? true) ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-400/40' : 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                  (shop.isOpen ?? true)
+                    ? 'border-emerald-300/40 bg-emerald-500/20 text-emerald-100'
+                    : 'border-rose-300/40 bg-rose-500/20 text-rose-100'
                 }`}>
-                  {(shop.isOpen ?? true) ? '● Open Now' : '○ Closed'}
+                  <span className={`h-1.5 w-1.5 rounded-full ${(shop.isOpen ?? true) ? 'bg-emerald-300' : 'bg-rose-300'}`} />
+                  {(shop.isOpen ?? true) ? 'Open now' : 'Closed'}
                 </span>
               </div>
 
-              <p className="text-xs sm:text-sm text-teal-100 font-medium">
+              <p className="text-xs font-medium text-emerald-50/90 sm:text-sm">
                 {shop.tagline || 'Quality local products with fast delivery'}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs text-teal-100">
-                <span className="flex items-center space-x-1">
-                  <MapPin className="w-3 h-3 text-teal-200" />
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-emerald-100/90">
+                <span className="flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 text-emerald-200" />
                   <span>{shop.location}</span>
                 </span>
-                <span>·</span>
-                <span className="flex items-center space-x-1">
-                  <Clock className="w-3 h-3 text-teal-200" />
+                <span className="text-white/40">·</span>
+                <span className="flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5 text-emerald-200" />
                   <span>{shop.openHours}</span>
                 </span>
-              </div>
-
-              <div className="flex items-center space-x-1.5 text-[11px] sm:text-xs text-teal-100 pt-0.5">
-                <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-                <span className="font-extrabold text-white">{shop.rating}</span>
-                <span>·</span>
-                <span>{shop.reviewsCount} reviews</span>
+                <span className="text-white/40">·</span>
+                <span className="flex items-center gap-1">
+                  <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />
+                  <span className="font-bold text-white">{shop.rating}</span>
+                  <span>({shop.reviewsCount} reviews)</span>
+                </span>
+                <span className="text-white/40">·</span>
+                <span>{shop.viewCount || 0} views</span>
               </div>
             </div>
           </div>
@@ -170,7 +206,7 @@ export const ShopDetailPage: React.FC = () => {
           onClick={() => setShowMobileFilter(!showMobileFilter)}
           className="flex items-center space-x-2 text-xs font-bold text-gray-800 cursor-pointer"
         >
-          <Filter className="w-4 h-4 text-[#00A896]" />
+          <Filter className="w-4 h-4 text-[#056B4E]" />
           <span>{showMobileFilter ? 'Hide Filters' : 'Show Filters & Search'}</span>
         </button>
         <span className="text-xs text-gray-500 font-medium">
@@ -182,7 +218,7 @@ export const ShopDetailPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         
         {/* Left Filters Panel (collapsible on mobile, always visible on desktop) */}
-        <div className={`lg:col-span-3 bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs space-y-4 ${
+        <div className={`market-card lg:col-span-3 p-4 sm:p-5 space-y-4 ${
           showMobileFilter ? 'block' : 'hidden lg:block'
         }`}>
           <div className="flex items-center justify-between pb-1 border-b border-gray-50">
@@ -202,7 +238,7 @@ export const ShopDetailPage: React.FC = () => {
                 value={searchProduct}
                 onChange={(e) => setSearchProduct(e.target.value)}
                 placeholder="E.g. tomatoes, rice..."
-                className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-full text-xs focus:outline-none focus:border-[#00A896] focus:bg-white transition-colors"
+                className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-full text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white transition-colors"
               />
             </div>
           </div>
@@ -218,7 +254,7 @@ export const ShopDetailPage: React.FC = () => {
                 value={minPrice}
                 onChange={(e) => setMinPrice(e.target.value)}
                 placeholder="Min"
-                className="w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-full text-xs focus:outline-none focus:border-[#00A896]"
+                className="w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-full text-xs focus:outline-none focus:border-[#056B4E]"
               />
               <span className="text-gray-300">-</span>
               <input
@@ -226,7 +262,7 @@ export const ShopDetailPage: React.FC = () => {
                 value={maxPrice}
                 onChange={(e) => setMaxPrice(e.target.value)}
                 placeholder="Max"
-                className="w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-full text-xs focus:outline-none focus:border-[#00A896]"
+                className="w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-full text-xs focus:outline-none focus:border-[#056B4E]"
               />
             </div>
           </div>
@@ -243,7 +279,7 @@ export const ShopDetailPage: React.FC = () => {
                   onClick={() => setSelectedCategory(cat)}
                   className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                     selectedCategory === cat
-                      ? 'bg-[#00A896] text-white shadow-xs'
+                      ? 'bg-[#056B4E] text-white shadow-xs'
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                 >
@@ -257,7 +293,7 @@ export const ShopDetailPage: React.FC = () => {
         {/* Right Products Grid with Real Photos (2-Columns on Mobile, 3 on Desktop) */}
         <div className="lg:col-span-9 space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
+            <h2 className="market-section-title">
               Store Products ({filteredProducts.length})
             </h2>
           </div>
@@ -295,20 +331,19 @@ export const ShopDetailPage: React.FC = () => {
           ) : (
           <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
             {filteredProducts.map((product) => (
-              <div
+              <article
                 key={product.id}
-                className="bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-3.5 border border-gray-100 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between group"
+                className="bg-white rounded-2xl sm:rounded-2xl p-2.5 sm:p-3.5 border border-gray-100 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between group"
               >
                 <div>
                   {/* Photo Container */}
-                  <div className="relative w-full h-32 sm:h-40 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-50 flex items-center justify-center p-2 mb-2 sm:mb-3">
-                    <img
-                      src={product.image || undefined}
-                      alt={product.name}
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                    />
+                  <div className="relative w-full aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-white flex items-center justify-center p-1.5 sm:p-3 mb-2 sm:mb-3">
+                    <ProductFavoriteButton productId={product.id} />
+                    <button type="button" onClick={() => setDetailsProduct(product)} className="h-full w-full cursor-zoom-in" aria-label={`View ${product.name} details`}>
+                      <img src={product.image || undefined} alt={product.name} className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105" />
+                    </button>
                     {product.discount && (
-                      <span className="absolute top-2 left-2 bg-[#EF4444] text-white text-[9px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-full shadow-xs">
+                      <span className="absolute top-2 left-2 bg-[#EF4444] text-white text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-xs">
                         {product.discount}
                       </span>
                     )}
@@ -316,13 +351,15 @@ export const ShopDetailPage: React.FC = () => {
 
                   {/* Product Details */}
                   <div className="space-y-0.5 sm:space-y-1">
-                    <h3 className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors leading-tight line-clamp-2 h-8 sm:h-10">
-                      {product.name}
-                    </h3>
+                    <button type="button" onClick={() => setDetailsProduct(product)} className="text-left text-xs sm:text-sm font-bold text-gray-900 hover:text-[#056B4E] transition-colors leading-tight line-clamp-2 min-h-8 sm:min-h-10">{product.name}</button>
                     <p className="text-[10px] sm:text-xs text-gray-400">{product.category} · {product.unit || '1 unit'}</p>
+                    <p className="text-[10px] font-medium text-gray-500">{productAvailableStock(product)} available</p>
                     
-                    <div className="text-xs sm:text-base font-extrabold text-[#00A896] pt-0.5">
-                      {product.price.toLocaleString()} RWF
+                    {!!productColorOptions(product).length && <div className="flex items-center gap-1 pt-1" aria-label={`Available colors: ${productColorOptions(product).join(', ')}`}>
+                      {productColorOptions(product).slice(0, 5).map((color) => <span key={color} title={color} className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[9px] font-medium text-gray-600"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-black/15" style={{ backgroundColor: colorSwatch('Color', color) || '#e5e7eb' }} />{color}</span>)}
+                    </div>}
+                    <div className="text-xs sm:text-base font-extrabold text-[#056B4E] pt-0.5">
+                      {productPriceLabel(product)}
                     </div>
                   </div>
                 </div>
@@ -330,20 +367,21 @@ export const ShopDetailPage: React.FC = () => {
                 {/* Add to Cart Button */}
                 <div className="pt-2 sm:pt-3">
                   <button
-                    onClick={() => addToCart(product)}
-                    className="w-full bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-1.5 sm:py-2 px-2.5 rounded-xl sm:rounded-full text-[11px] sm:text-xs transition-all shadow-xs flex items-center justify-center space-x-1 cursor-pointer active:scale-95"
+                    onClick={() => setDetailsProduct(product)}
+                    className="w-full bg-[#056B4E] hover:bg-[#03523B] text-white font-bold py-1.5 sm:py-2 px-2.5 rounded-xl sm:rounded-full text-[11px] sm:text-xs transition-all shadow-xs flex items-center justify-center space-x-1 cursor-pointer active:scale-95"
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
-                    <span>Add to Cart</span>
+                    <span>View & Choose Options</span>
                   </button>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
           )}
         </div>
 
       </div>
+      {detailsProduct && <ProductDetailsModal product={detailsProduct} onClose={() => setDetailsProduct(null)} onAdd={(product, quantity, options) => addToCart(product, quantity, options)} onBuyNow={(product, quantity, options) => { addToCart(product, quantity, options); setIsCartOpen(true); }} />}
     </div>
   );
 };

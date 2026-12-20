@@ -55,7 +55,7 @@ export const OrderStatusTimeline: React.FC<{ orderId: string }> = ({ orderId }) 
         className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-gray-700 hover:bg-gray-100/70 transition-colors cursor-pointer"
       >
         <span className="flex items-center space-x-1.5">
-          <History className="w-3.5 h-3.5 text-[#00A896]" />
+          <History className="w-3.5 h-3.5 text-[#056B4E]" />
           <span>Order Activity Log</span>
         </span>
         {isOpen ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}

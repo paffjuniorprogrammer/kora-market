@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ShopImage } from '../components/ShopImage';
 import { 
@@ -15,144 +15,138 @@ import {
   Home,
   Sparkles,
   CupSoda,
-  Heart,
-  Headphones
+  Headphones,
+  MapPin,
+  Bell,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
+import { ProductDetailsModal } from '../components/ProductDetailsModal';
+import { ProductFavoriteButton } from '../components/ProductFavoriteButton';
+import { colorSwatch, productAvailableStock, productColorOptions, productPriceLabel } from '../lib/product';
+import type { Product } from '../types';
+import { shopDistanceKm, sortShopsByDistance } from '../lib/geo';
 
 export const HomePage: React.FC = () => {
+  const [detailsProduct, setDetailsProduct] = useState<Product | null>(null);
+  const [activeAdIndex, setActiveAdIndex] = useState(0);
   const { 
     setCurrentPage, 
     navigateToShop, 
     shops, 
+    marketplaceAds,
+    recordMarketplaceAdClick,
     products, 
     addToCart, 
     setActiveCategory,
     openShopApplicationModal,
     openRiderApplicationModal,
-    currentUser
+    currentUser,
+    visitorCoordinates,
+    nearbyShopOrder,
+    visitorLocationStatus,
+    requestVisitorLocation,
+    enableOfferNotifications,
+    setIsCartOpen,
+    deliveryRules,
+    backendStatus
   } = useMarketplace();
 
-  const publicShops = shops.filter((shop) => shop.status === 'Active' && shop.isVerified);
+  const publicShops = sortShopsByDistance(shops.filter((shop) => shop.status === 'Active' && shop.isVerified), visitorCoordinates, nearbyShopOrder);
   const publicShopIds = new Set(publicShops.map((shop) => shop.id));
   const popularProducts = products
-    .filter((product) => product.isPopular && product.status === 'Enabled' && publicShopIds.has(product.shopId))
+    .filter((product) => product.status === 'Enabled' && publicShopIds.has(product.shopId))
     .slice(0, 4);
+  const activeAds = marketplaceAds.filter((ad) => ad.active);
+
+  useEffect(() => {
+    if (activeAds.length < 2) return;
+    const timer = window.setInterval(() => setActiveAdIndex((index) => (index + 1) % activeAds.length), 5500);
+    return () => window.clearInterval(timer);
+  }, [activeAds.length]);
+
+  useEffect(() => {
+    setActiveAdIndex((index) => Math.min(index, Math.max(0, activeAds.length - 1)));
+  }, [activeAds.length]);
 
   // Categories matching image
   const categoriesList = [
-    { id: 'Groceries', label: 'Groceries', icon: ShoppingBag, color: 'text-emerald-600', bg: 'bg-emerald-50' },
-    { id: 'Electronics', label: 'Electronics', icon: Laptop, color: 'text-blue-600', bg: 'bg-blue-50' },
-    { id: 'Fashion', label: 'Fashion', icon: Shirt, color: 'text-teal-600', bg: 'bg-teal-50' },
-    { id: 'Home', label: 'Home', icon: Home, color: 'text-sky-600', bg: 'bg-sky-50' },
-    { id: 'Beauty', label: 'Beauty', icon: Sparkles, color: 'text-pink-600', bg: 'bg-pink-50' },
-    { id: 'Drinks', label: 'Drinks', icon: CupSoda, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { id: 'Groceries', label: 'Groceries', icon: ShoppingBag },
+    { id: 'Electronics', label: 'Electronics', icon: Laptop },
+    { id: 'Fashion', label: 'Fashion', icon: Shirt },
+    { id: 'Home', label: 'Home', icon: Home },
+    { id: 'Beauty', label: 'Beauty', icon: Sparkles },
+    { id: 'Drinks', label: 'Drinks', icon: CupSoda },
   ];
 
   return (
     <div className="space-y-8 sm:space-y-10 pb-20 sm:pb-16">
       
-      {/* Hero Banner Section (Clean, Compact, Customer-First) */}
+      {/* Hero Banner Section */}
       <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-        <div className="relative rounded-[1.75rem] sm:rounded-[2rem] overflow-hidden bg-gradient-to-br from-[#F2FBF7] via-[#EAF8F2] to-[#D7F0E9] border border-emerald-900/10 shadow-sm">
-          <div className="absolute -right-16 -top-24 h-72 w-72 rounded-full bg-white/35 blur-3xl pointer-events-none" />
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-8 items-center p-5 sm:p-8 lg:p-10 relative z-10">
+        <div className="relative overflow-hidden rounded-[1.75rem] border border-[#0A2E23] bg-[#0A2E23] text-white shadow-[0_24px_70px_-40px_rgba(10,46,35,0.75)]">
+          <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-emerald-400/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-40 left-1/4 h-72 w-72 rounded-full bg-[#056B4E]/35 blur-3xl" />
+          <div className="relative grid grid-cols-1 items-center gap-6 p-5 sm:p-8 md:grid-cols-12 lg:gap-10 lg:p-10">
             
-            {/* Left Content - Direct, punchy, no AI fluff */}
-            <div className="md:col-span-7 space-y-2 sm:space-y-3">
-              <div className="inline-flex items-center space-x-1.5 bg-white/90 backdrop-blur-xs px-3 py-1.5 rounded-full text-[11px] font-extrabold uppercase tracking-wide text-[#056B4E] border border-emerald-900/10 shadow-sm">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#00A896] animate-pulse"></span>
-                <span>Shop local · Delivered to your door</span>
+            {/* Left Content */}
+            <div className="space-y-4 md:col-span-7">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-emerald-100 backdrop-blur-sm">
+                <MapPin className="h-3.5 w-3.5 text-emerald-300" />
+                <span>Local shops across Rwanda</span>
               </div>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#102A22] tracking-tight leading-[1.08]">
-                Everything you need, <br />
-                from shops <span className="text-[#00A896] relative inline-block">
-                  near you
-                  <svg className="absolute -bottom-1 sm:-bottom-2 left-0 w-full text-[#F59E0B]" viewBox="0 0 100 20" preserveAspectRatio="none">
-                  <path d="M0,15 Q50,0 100,15" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
-                  </svg>
-                </span>
+              <h1 className="max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-4xl lg:text-[3.15rem]">
+                Everything you need, <span className="text-emerald-300">delivered from shops near you.</span>
               </h1>
 
-              <p className="max-w-xl text-sm sm:text-base leading-relaxed text-slate-600">
-                Discover trusted shops around Musanze and Kigali, find what you need, and get it delivered by a local rider.
+              <p className="max-w-lg text-sm leading-relaxed text-emerald-50/75 sm:text-base">
+                Browse verified local stores, pay securely with MoMo, and get fast doorstep delivery by a local rider.
               </p>
 
-              <div className="pt-1 flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setActiveCategory('All');
                     setCurrentPage('shops');
                   }}
-                  className="inline-flex items-center gap-2 bg-[#056B4E] hover:bg-[#03523B] text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg shadow-emerald-900/15 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#0A2E23] shadow-lg transition hover:-translate-y-0.5 hover:bg-emerald-50 cursor-pointer"
                 >
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>Start shopping</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ShoppingBag className="h-4 w-4" />
+                  <span>Shop now</span>
+                  <ArrowRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => document.getElementById('local-shops-section')?.scrollIntoView({ behavior: 'smooth' })}
-                  className="inline-flex items-center gap-2 bg-white/75 hover:bg-white text-slate-700 px-4 py-3 rounded-xl font-bold text-sm border border-white transition-colors cursor-pointer"
+                  onClick={requestVisitorLocation}
+                  disabled={visitorLocationStatus === 'loading'}
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:border-white/40 hover:bg-white/15 disabled:opacity-60 cursor-pointer"
                 >
-                  <Store className="w-4 h-4 text-[#056B4E]" />
-                  <span>Meet local shops</span>
-                </button>
-              </div>
-
-              {/* Action Buttons for Becoming a Rider or Shop Partner */}
-              <div className="pt-2 sm:pt-3 flex flex-wrap items-center gap-2.5 sm:gap-3 border-t border-emerald-900/10 mt-3">
-                <span className="w-full text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Join the Kora community</span>
-                <button
-                  type="button"
-                  onClick={openShopApplicationModal}
-                  className="inline-flex items-center space-x-2 bg-white hover:bg-emerald-50 text-[#056B4E] border border-emerald-800/15 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors cursor-pointer"
-                >
-                  <Store className="w-4 h-4 text-[#056B4E] shrink-0" />
+                  <MapPin className="h-4 w-4 text-emerald-300" />
                   <span>
-                    {currentUser?.shopApplicationStatus
-                      ? `Shop Status: ${currentUser.shopApplicationStatus}`
-                      : 'Register Your Shop'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={openRiderApplicationModal}
-                  className="inline-flex items-center space-x-2 bg-transparent hover:bg-white/70 text-slate-600 border border-slate-300 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-                >
-                  <Bike className="w-4 h-4 text-[#00A896] shrink-0" />
-                  <span>
-                    {currentUser?.riderApplicationStatus
-                      ? `Rider Status: ${currentUser.riderApplicationStatus}`
-                      : 'Become a Delivery Rider'}
+                    {visitorCoordinates
+                      ? 'Nearby shops on'
+                      : visitorLocationStatus === 'loading'
+                        ? 'Finding nearby…'
+                        : 'Find nearby shops'}
                   </span>
                 </button>
               </div>
             </div>
 
             {/* Right Hero Image */}
-            <div className="md:col-span-5 relative flex justify-center">
-              <div className="relative w-full max-w-md h-52 sm:h-64 lg:h-72 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border-4 border-white/80">
+            <div className="relative flex justify-center md:col-span-5">
+              <div className="relative h-56 w-full overflow-hidden rounded-2xl border border-white/20 bg-slate-100 shadow-2xl sm:h-64 lg:h-72">
                 <img
                   src="https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1000&q=80"
-                  alt="Kora Market Rwanda Delivery Rider and Fresh Groceries"
-                  className="w-full h-full object-cover object-center"
+                alt="A local delivery motorbike ready to serve Kora Market customers"
+                  className="h-full w-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-
-                {/* Badge Overlay */}
-                <div className="absolute top-2.5 right-2.5 bg-[#00A896]/95 backdrop-blur-md text-white px-2.5 py-0.5 rounded-full shadow-xs text-[10px] sm:text-xs font-bold flex items-center space-x-1 border border-white/20">
-                  <Heart className="w-3 h-3 fill-white text-white" />
-                  <span>Shop Local Rwanda</span>
-                </div>
-
-                {/* Rider Label at bottom */}
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-white text-[10px] sm:text-xs">
-                  <div className="bg-black/60 backdrop-blur-md px-2.5 py-0.5 rounded-lg border border-white/20">
-                    <span className="font-bold text-[#2DD4BF]">KORA RIDER</span> · Express Delivery
-                  </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-transparent" />
+                <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+                  <Bike className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>Express local delivery</span>
                 </div>
               </div>
             </div>
@@ -160,6 +154,47 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {activeAds.length > 0 && (() => {
+        const ad = activeAds[activeAdIndex % activeAds.length];
+        return (
+        <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8" aria-label="Featured promotions">
+          <div className="group relative min-h-48 overflow-hidden rounded-3xl border border-emerald-900/10 bg-emerald-950 shadow-lg sm:min-h-60">
+            <button type="button" onClick={async () => {
+              await recordMarketplaceAdClick(ad.id);
+              if (ad.targetType === 'category') {
+                setActiveCategory(ad.targetValue || 'All');
+                setCurrentPage('shops');
+              } else if (ad.targetType === 'shop') {
+                const targetShop = shops.find((shop) => shop.id === ad.targetValue || shop.name === ad.targetValue);
+                if (targetShop) navigateToShop(targetShop.id);
+              } else {
+                try {
+                  const target = new URL(ad.targetValue);
+                  if (target.protocol === 'https:') window.open(target.href, '_blank', 'noopener,noreferrer');
+                } catch { /* Ignore invalid campaign links. */ }
+              }
+            }} className="absolute inset-0 h-full w-full cursor-pointer text-left">
+              <img src={ad.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]" />
+              <span className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/55 to-transparent" />
+              <span className="relative flex min-h-48 max-w-xl flex-col justify-center gap-2 p-6 text-white sm:min-h-60 sm:p-10">
+                <span className="w-fit rounded-full bg-white/15 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200 backdrop-blur-sm">{ad.badge}</span>
+                <span className="text-2xl font-extrabold leading-tight sm:text-3xl">{ad.title}</span>
+                <span className="max-w-md text-sm text-white/85 sm:text-base">{ad.subtitle}</span>
+                <span className="mt-1 inline-flex items-center gap-2 text-sm font-bold text-white">Explore offer <ArrowRight className="h-4 w-4" /></span>
+              </span>
+            </button>
+            {activeAds.length > 1 && <>
+              <button type="button" aria-label="Previous promotion" onClick={() => setActiveAdIndex((activeAdIndex - 1 + activeAds.length) % activeAds.length)} className="absolute left-3 top-1/2 z-10 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-slate-800 shadow-md transition hover:bg-white"><ChevronLeft className="h-5 w-5" /></button>
+              <button type="button" aria-label="Next promotion" onClick={() => setActiveAdIndex((activeAdIndex + 1) % activeAds.length)} className="absolute right-3 top-1/2 z-10 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-slate-800 shadow-md transition hover:bg-white"><ChevronRight className="h-5 w-5" /></button>
+              <div className="absolute bottom-4 right-5 z-10 flex gap-2">
+                {activeAds.map((item, index) => <button key={item.id} type="button" aria-label={`Show promotion ${index + 1}`} onClick={() => setActiveAdIndex(index)} className={`h-2 rounded-full transition-all ${index === activeAdIndex ? 'w-7 bg-white' : 'w-2 bg-white/55 hover:bg-white/80'}`} />)}
+              </div>
+            </>}
+          </div>
+        </section>
+        );
+      })()}
 
       {/* Category Icons Row (Swipeable on Mobile) */}
       <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -176,7 +211,7 @@ export const HomePage: React.FC = () => {
                   }}
                   className="flex items-center space-x-2 px-3 py-2 rounded-xl hover:bg-gray-50 border border-gray-100 transition-all cursor-pointer shrink-0 group active:scale-95"
                 >
-                  <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg ${cat.bg} ${cat.color} flex items-center justify-center group-hover:scale-105 transition-transform shrink-0`}>
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-[#056B4E] transition-transform group-hover:scale-105 sm:h-8 sm:w-8">
                     <Icon className="w-4 h-4" />
                   </div>
                   <span className="text-xs font-bold text-gray-800 whitespace-nowrap">
@@ -192,9 +227,9 @@ export const HomePage: React.FC = () => {
                 setActiveCategory('All');
                 setCurrentPage('shops');
               }}
-              className="flex items-center space-x-1 px-3 py-2 rounded-xl bg-[#E6F7F5] hover:bg-[#d0f2ee] text-[#00A896] text-xs font-bold transition-colors cursor-pointer shrink-0 ml-auto whitespace-nowrap"
+              className="flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#056B4E] text-xs font-semibold transition-colors cursor-pointer shrink-0 ml-auto whitespace-nowrap"
             >
-              <span>View All</span>
+              <span>View all</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -204,15 +239,12 @@ export const HomePage: React.FC = () => {
       {/* "Popular near you" Section (2-Column Grid on Mobile for Great UX) */}
       <section id="popular-section" className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-3 sm:mb-4">
-          <div className="flex items-center space-x-2">
-            <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-            <h2 className="text-lg sm:text-2xl font-black text-[#0F172A] tracking-tight">
-              Popular near you
-            </h2>
-          </div>
+          <h2 className="market-section-title">
+            Fresh from local shops
+          </h2>
           <button
             onClick={() => setCurrentPage('shops')}
-            className="text-xs sm:text-sm font-bold text-[#00A896] hover:underline flex items-center space-x-1 cursor-pointer"
+            className="text-xs sm:text-sm font-semibold text-[#056B4E] hover:underline flex items-center gap-1 cursor-pointer"
           >
             <span>See all products</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -221,13 +253,18 @@ export const HomePage: React.FC = () => {
 
         {/* Products Grid or Empty State */}
         {popularProducts.length === 0 ? (
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-gray-100 text-center space-y-2.5">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 text-[#00A896] flex items-center justify-center">
-              <ShoppingBag className="w-6 h-6" />
+          backendStatus === 'connecting' ? (
+            <div role="status" className="market-card flex min-h-36 items-center justify-center gap-3 p-6 text-sm font-medium text-slate-500">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-100 border-t-[#056B4E]" />
+              Loading popular products…
             </div>
-            <h3 className="text-sm sm:text-base font-bold text-gray-900">No products available yet</h3>
-            <p className="text-xs text-gray-500 max-w-md mx-auto">
-              Real products will appear here as soon as registered and approved shops add their items to Kora Market.
+          ) : <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 text-center space-y-2.5">
+            <div className="w-11 h-11 mx-auto rounded-xl bg-emerald-50 text-[#056B4E] flex items-center justify-center">
+              <ShoppingBag className="w-5 h-5" />
+            </div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">No products available yet</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Products will appear here as soon as verified shops add their items to Kora Market.
             </p>
             <button
               type="button"
@@ -235,67 +272,62 @@ export const HomePage: React.FC = () => {
                 setActiveCategory('All');
                 setCurrentPage('shops');
               }}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#03523B]"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#056B4E] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#03523B] cursor-pointer"
             >
               Browse shops <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             {popularProducts.map((product) => (
-              <div
+              <article
                 key={product.id}
-                className="bg-white rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border border-gray-100 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between group"
+                className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between group"
               >
                 <div>
                   {/* Product Photo Container */}
-                  <div className="relative w-full h-32 sm:h-44 rounded-xl sm:rounded-2xl overflow-hidden bg-gray-50 flex items-center justify-center p-2 mb-2 sm:mb-3">
-                    <img
-                      src={product.image || undefined}
-                      alt={product.name}
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                      loading="lazy"
-                    />
+                  <div className="relative w-full aspect-square rounded-xl overflow-hidden bg-slate-50 flex items-center justify-center p-2 mb-3">
+                    <ProductFavoriteButton productId={product.id} />
+                    <button type="button" onClick={() => setDetailsProduct(product)} className="h-full w-full cursor-zoom-in" aria-label={`View ${product.name} details`}>
+                      <img src={product.image || undefined} alt={product.name} className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105" loading="lazy" />
+                    </button>
                     {product.discount && (
-                      <span className="absolute top-2 left-2 bg-[#EF4444] text-white text-[9px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-full shadow-xs">
+                      <span className="absolute top-2 left-2 bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md">
                         {product.discount}
                       </span>
                     )}
-                    <span className="absolute bottom-2 right-2 text-[10px] font-semibold text-gray-500 bg-white/90 px-1.5 py-0.5 rounded-md hidden sm:inline-block">
+                    <span className="absolute bottom-2 right-2 text-[10px] font-medium text-slate-600 bg-white/95 border border-slate-200/80 px-1.5 py-0.5 rounded-md hidden sm:inline-block">
                       {product.category}
                     </span>
                   </div>
 
                   {/* Product Meta */}
-                  <div className="space-y-0.5 sm:space-y-1">
-                    <div className="text-[10px] text-gray-400 truncate">{product.shopName}</div>
-                    <h3 className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-[#00A896] transition-colors leading-snug line-clamp-2 h-8 sm:h-10">
-                      {product.name}
-                    </h3>
+                  <div className="space-y-1">
+                    <div className="text-[11px] text-slate-400 truncate">{product.shopName}</div>
+                    <button type="button" onClick={() => setDetailsProduct(product)} className="text-left text-xs sm:text-sm font-semibold text-slate-900 hover:text-[#056B4E] transition-colors leading-snug line-clamp-2 min-h-8 sm:min-h-10 cursor-pointer">{product.name}</button>
 
-                    <div className="flex items-center space-x-1 text-[11px] sm:text-xs">
-                      <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
-                      <span className="font-bold text-gray-800">{product.rating}</span>
-                      <span className="text-gray-400">({product.reviewsCount})</span>
-                    </div>
+                    <div className="text-[11px] font-medium text-slate-500">{productAvailableStock(product) > 0 ? `${productAvailableStock(product)} in stock` : 'Out of stock'}</div>
 
-                    <div className="text-xs sm:text-base font-extrabold text-[#0F172A] pt-0.5">
-                      {product.price.toLocaleString()} RWF
+                    {!!productColorOptions(product).length && <div className="flex items-center gap-1 pt-0.5 flex-wrap" aria-label={`Available colors: ${productColorOptions(product).join(', ')}`}>
+                      {productColorOptions(product).slice(0, 4).map((color) => <span key={color} title={color} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-medium text-slate-600"><span aria-hidden="true" className="h-2 w-2 rounded-full border border-black/15" style={{ backgroundColor: colorSwatch('Color', color) || '#e5e7eb' }} />{color}</span>)}
+                    </div>}
+                    <div className="text-sm sm:text-base font-bold text-slate-900 pt-0.5">
+                      {productPriceLabel(product)}
                     </div>
                   </div>
                 </div>
 
-                {/* Add to Cart Button */}
-                <div className="pt-2 sm:pt-3">
+                {/* View & Choose Button */}
+                <div className="pt-3">
                   <button
-                    onClick={() => addToCart(product)}
-                    className="w-full bg-[#00A896] hover:bg-[#008B7A] text-white font-bold py-1.5 sm:py-2.5 px-2 rounded-xl sm:rounded-full text-[11px] sm:text-xs transition-all shadow-xs flex items-center justify-center space-x-1 cursor-pointer active:scale-95"
+                    onClick={() => setDetailsProduct(product)}
+                    className="w-full bg-[#056B4E] hover:bg-[#03523B] text-white font-semibold py-2 px-3 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
-                    <span>Add to Cart</span>
+                    <span>View &amp; choose</span>
                   </button>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         )}
@@ -304,39 +336,41 @@ export const HomePage: React.FC = () => {
       {/* "Shop local" Section */}
       <section id="local-shops-section" className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-3 sm:mb-4">
-          <div className="flex items-center space-x-2">
-            <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-            <h2 className="text-lg sm:text-2xl font-black text-[#0F172A] tracking-tight">
-              Shop local in Rwanda
-            </h2>
-          </div>
+          <h2 className="market-section-title">
+            {visitorCoordinates ? 'Shops near you' : 'Shop local'}
+          </h2>
           <button
             onClick={() => setCurrentPage('shops')}
-            className="text-xs sm:text-sm font-bold text-[#00A896] hover:underline flex items-center space-x-1 cursor-pointer"
+            className="text-xs sm:text-sm font-semibold text-[#056B4E] hover:underline flex items-center gap-1 cursor-pointer"
           >
-            <span>Explore more shops</span>
+            <span>Explore all shops</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Shops Grid or Empty State */}
         {publicShops.length === 0 ? (
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-gray-100 text-center space-y-3">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-teal-50 text-[#00A896] flex items-center justify-center">
-              <Store className="w-6 h-6" />
+          backendStatus === 'connecting' ? (
+            <div role="status" className="market-card flex min-h-36 items-center justify-center gap-3 p-6 text-sm font-medium text-slate-500">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-100 border-t-[#056B4E]" />
+              Loading verified local shops…
             </div>
-            <h3 className="text-sm sm:text-base font-bold text-gray-900">No verified shops listed yet</h3>
-            <p className="text-xs text-gray-500 max-w-md mx-auto">
-              Are you a merchant or store owner in Musanze, Kigali, or across Rwanda? Register your shop to sell to thousands of local customers.
+          ) : <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 text-center space-y-3">
+            <div className="w-11 h-11 mx-auto rounded-xl bg-emerald-50 text-[#056B4E] flex items-center justify-center">
+              <Store className="w-5 h-5" />
+            </div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">No verified shops listed yet</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Are you a local merchant? Register your shop and sell to customers across Rwanda.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={openShopApplicationModal}
-                className="inline-flex items-center space-x-1.5 bg-[#00A896] hover:bg-[#008B7A] text-white px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 bg-[#056B4E] hover:bg-[#03523B] text-white px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
               >
                 <Store className="w-3.5 h-3.5" />
-                <span>Register Your Shop</span>
+                <span>Register your shop</span>
               </button>
               <button
                 type="button"
@@ -344,65 +378,66 @@ export const HomePage: React.FC = () => {
                   setActiveCategory('All');
                   setCurrentPage('shops');
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 transition hover:bg-gray-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
               >
                 Browse marketplace <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
             {publicShops.slice(0, 3).map((shop) => (
               <div
                 key={shop.id}
                 onClick={() => navigateToShop(shop.id)}
-                className="bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
+                className="bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-xs hover:shadow-md transition-shadow cursor-pointer group flex flex-col justify-between"
               >
                 <div>
                   {/* Storefront Image */}
-                  <div className="h-36 sm:h-44 w-full overflow-hidden relative">
+                  <div className="h-40 sm:h-44 w-full overflow-hidden relative bg-slate-100">
                     <ShopImage
                       src={shop.image}
                       name={shop.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/45 via-transparent to-transparent"></div>
                     
                     {shop.isVerified && (
-                      <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#00A896] px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold flex items-center space-x-1 shadow-sm">
-                        <CheckCircle2 className="w-3 h-3 text-[#00A896]" />
+                      <div className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#056B4E] px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shadow-xs">
+                        <CheckCircle2 className="w-3 h-3 text-[#056B4E]" />
                         <span>Verified</span>
                       </div>
                     )}
 
-                    <div className="absolute bottom-2.5 right-2.5 bg-black/60 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded-md font-semibold">
+                    <div className="absolute bottom-2.5 right-2.5 bg-slate-950/65 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded-md font-medium">
                       {shop.openHours}
                     </div>
                   </div>
 
                   {/* Shop Details */}
-                  <div className="p-3.5 sm:p-4 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm sm:text-base font-bold text-gray-900 group-hover:text-[#00A896] transition-colors truncate">
+                  <div className="p-4 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-[#056B4E] transition-colors truncate">
                         {shop.name}
                       </h3>
-                      <div className="flex items-center space-x-1 text-xs shrink-0">
+                      <div className="flex items-center gap-1 text-xs shrink-0">
                         <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                        <span className="font-bold text-gray-800">{shop.rating}</span>
+                        <span className="font-semibold text-slate-800">{shop.rating}</span>
                       </div>
                     </div>
                     
-                    <p className="text-xs text-gray-500 truncate">{shop.tagline || shop.location}</p>
-                    <p className="text-[11px] text-[#00A896] font-semibold">{shop.promoBadge}</p>
+                    <p className="text-xs text-slate-500 truncate">{shop.tagline || shop.location}</p>
+                    {visitorCoordinates && shopDistanceKm(shop, visitorCoordinates) !== null && <p className="text-[11px] font-semibold text-[#056B4E]">{shopDistanceKm(shop, visitorCoordinates)!.toFixed(1)} km away</p>}
+                    {shop.promoBadge && <p className="text-[11px] text-[#056B4E] font-medium">{shop.promoBadge}</p>}
                   </div>
                 </div>
 
                 {/* Visit Shop Button */}
-                <div className="px-3.5 pb-3.5 sm:px-4 sm:pb-4">
+                <div className="px-4 pb-4">
                   <button
-                    className="w-full bg-[#00A896] group-hover:bg-[#008B7A] text-white font-bold py-2 px-3 rounded-xl sm:rounded-full text-xs transition-colors flex items-center justify-center space-x-1.5"
+                    className="w-full bg-[#056B4E] group-hover:bg-[#03523B] text-white font-semibold py-2.5 px-3 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5"
                   >
-                    <span>Visit Shop Products</span>
+                    <span>Visit shop</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -412,80 +447,168 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
+      {/* Partner & Offer Alerts Strip */}
+      <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <button
+            type="button"
+            onClick={openShopApplicationModal}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-[#056B4E]/40 hover:bg-emerald-50/40 cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-[#056B4E]">
+                <Store className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {currentUser?.shopApplicationStatus ? `Shop status: ${currentUser.shopApplicationStatus}` : 'Sell on Kora Market'}
+                </div>
+                <div className="text-xs text-slate-500">Reach local customers online</div>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={openRiderApplicationModal}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-[#056B4E]/40 hover:bg-emerald-50/40 cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-[#056B4E]">
+                <Bike className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {currentUser?.riderApplicationStatus ? `Rider status: ${currentUser.riderApplicationStatus}` : 'Deliver with Kora'}
+                </div>
+                <div className="text-xs text-slate-500">Earn on every completed trip</div>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void enableOfferNotifications()}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-[#056B4E]/40 hover:bg-emerald-50/40 cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-50 text-[#F06522]">
+                <Bell className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-slate-900">Get offer alerts</div>
+                <div className="text-xs text-slate-500">Deals from shops near you</div>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
+        </div>
+      </section>
+
       {/* Feature Strip */}
       <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="bg-[#EBF9F7] rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-[#00A896]/20 flex flex-col lg:flex-row items-center justify-between gap-5 sm:gap-6">
-          
-          {/* Features Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 w-full lg:w-3/4">
-            <div className="flex items-center space-x-2 sm:space-x-2.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-[#00A896] flex items-center justify-center shadow-xs shrink-0">
-                <Store className="w-4 h-4 sm:w-5 sm:h-5" />
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-[#056B4E]">
+                <Store className="h-4 w-4" />
               </div>
               <div>
-                <h4 className="text-[11px] sm:text-xs font-bold text-gray-900 leading-tight">Local Shops</h4>
-                <p className="text-[10px] text-gray-500">Musanze & Kigali</p>
+                <h4 className="text-xs font-bold leading-tight text-slate-900">Verified shops</h4>
+                <p className="text-[11px] text-slate-500">Across Rwanda</p>
               </div>
             </div>
 
-            <div className="flex items-center space-x-2 sm:space-x-2.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-[#00A896] flex items-center justify-center shadow-xs shrink-0">
-                <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-[#056B4E]">
+                <ShieldCheck className="h-4 w-4" />
               </div>
               <div>
-                <h4 className="text-[11px] sm:text-xs font-bold text-gray-900 leading-tight">Secure Pay</h4>
-                <p className="text-[10px] text-gray-500">MoMo & Cards</p>
+                <h4 className="text-xs font-bold leading-tight text-slate-900">Direct MoMo pay</h4>
+                <p className="text-[11px] text-slate-500">Simple checkout</p>
               </div>
             </div>
 
-            <div className="flex items-center space-x-2 sm:space-x-2.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-[#00A896] flex items-center justify-center shadow-xs shrink-0">
-                <Bike className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-[#056B4E]">
+                <Bike className="h-4 w-4" />
               </div>
               <div>
-                <h4 className="text-[11px] sm:text-xs font-bold text-gray-900 leading-tight">Fast Delivery</h4>
-                <p className="text-[10px] text-gray-500">Express Rider</p>
+                <h4 className="text-xs font-bold leading-tight text-slate-900">Fast delivery</h4>
+                <p className="text-[11px] text-slate-500">Local riders</p>
               </div>
             </div>
 
-            <div className="flex items-center space-x-2 sm:space-x-2.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-[#00A896] flex items-center justify-center shadow-xs shrink-0">
-                <Headphones className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-[#056B4E]">
+                <Headphones className="h-4 w-4" />
               </div>
               <div>
-                <h4 className="text-[11px] sm:text-xs font-bold text-gray-900 leading-tight">Local Support</h4>
-                <p className="text-[10px] text-gray-500">24/7 Helpline</p>
+                <h4 className="text-xs font-bold leading-tight text-slate-900">Local support</h4>
+                <p className="text-[11px] text-slate-500">Here to help</p>
               </div>
             </div>
           </div>
-
-          {/* Right KORA MARKET badge callout */}
-          <div 
-            onClick={() => setCurrentPage('shops')}
-            className="w-full lg:w-1/4 bg-gradient-to-r from-[#00A896] to-[#028090] text-white p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex items-center justify-between shadow-sm cursor-pointer hover:shadow-md transition-all group"
-          >
-            <div>
-              <div className="text-xs sm:text-sm font-extrabold tracking-wide">KORA MARKET</div>
-              <div className="text-[11px] text-white/90">Shop · Order · Deliver</div>
-            </div>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white text-[#00A896] flex items-center justify-center group-hover:translate-x-1 transition-transform">
-              <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 font-bold" />
-            </div>
-          </div>
-
         </div>
       </section>
 
       {/* Footer */}
       <footer className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2">
-        <div className="border-t border-gray-200 pt-4 pb-6 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-2 sm:gap-3">
-          <p>© 2026 KORA MARKET Rwanda. All rights reserved.</p>
-          <div className="flex items-center space-x-3 text-[11px] sm:text-xs">
-            <button onClick={() => setCurrentPage('help')} className="hover:text-gray-900 cursor-pointer">How Kora works · Help & policies</button>
+        <div className="rounded-t-2xl border-t border-slate-200 pt-8 pb-6 space-y-6">
+          <div className="grid grid-cols-2 gap-6 sm:grid-cols-4 text-xs">
+            <div className="col-span-2 sm:col-span-1 space-y-2">
+              <div className="flex items-center gap-2">
+                <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#056B4E] text-white">
+                  <ShoppingBag className="h-4 w-4" />
+                </div>
+                <span className="text-sm font-bold tracking-tight text-slate-900">Kora Market</span>
+              </div>
+              <p className="max-w-xs leading-relaxed text-slate-500">
+                Many local shops, one simple checkout, delivered by motorbike across Rwanda.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="font-bold text-slate-900">Marketplace</h4>
+              <ul className="space-y-1.5 text-slate-500">
+                <li><button type="button" onClick={() => { setActiveCategory('All'); setCurrentPage('shops'); }} className="hover:text-[#056B4E] cursor-pointer">Browse shops</button></li>
+                <li><button type="button" onClick={() => setCurrentPage('orders')} className="hover:text-[#056B4E] cursor-pointer">Track orders</button></li>
+                <li><button type="button" onClick={() => setCurrentPage('help')} className="hover:text-[#056B4E] cursor-pointer">Help center</button></li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="font-bold text-slate-900">Partners</h4>
+              <ul className="space-y-1.5 text-slate-500">
+                <li><button type="button" onClick={openShopApplicationModal} className="hover:text-[#056B4E] cursor-pointer">Register a shop</button></li>
+                <li><button type="button" onClick={openRiderApplicationModal} className="hover:text-[#056B4E] cursor-pointer">Become a rider</button></li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="font-bold text-slate-900">Support &amp; legal</h4>
+              <ul className="space-y-1.5 text-slate-500">
+                {deliveryRules.supportPhone && <li><a href={`tel:${deliveryRules.supportPhone}`} className="hover:text-[#056B4E]">{deliveryRules.supportPhone}</a></li>}
+                {deliveryRules.supportEmail && <li><a href={`mailto:${deliveryRules.supportEmail}`} className="hover:text-[#056B4E]">{deliveryRules.supportEmail}</a></li>}
+                {deliveryRules.termsUrl && <li><a href={deliveryRules.termsUrl} target="_blank" rel="noreferrer" className="hover:text-[#056B4E]">Terms &amp; conditions</a></li>}
+                {deliveryRules.privacyUrl && <li><a href={deliveryRules.privacyUrl} target="_blank" rel="noreferrer" className="hover:text-[#056B4E]">Privacy policy</a></li>}
+                {deliveryRules.refundPolicyUrl && <li><a href={deliveryRules.refundPolicyUrl} target="_blank" rel="noreferrer" className="hover:text-[#056B4E]">Refund policy</a></li>}
+              </ul>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-between gap-2 border-t border-slate-100 pt-4 text-[11px] text-slate-500 sm:flex-row">
+            <p>© 2026 Kora Market Rwanda. All rights reserved.</p>
+            <button type="button" onClick={() => setCurrentPage('help')} className="hover:text-slate-900 cursor-pointer">
+              How Kora works
+            </button>
           </div>
         </div>
       </footer>
 
+      {detailsProduct && <ProductDetailsModal product={detailsProduct} onClose={() => setDetailsProduct(null)} onAdd={(product, quantity, options) => addToCart(product, quantity, options)} onBuyNow={(product, quantity, options) => { addToCart(product, quantity, options); setIsCartOpen(true); }} />}
     </div>
   );
 };

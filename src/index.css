@@ -14,6 +14,31 @@
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    background: #f8faf9;
+    color: #13221c;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  :focus-visible {
+    outline: 3px solid rgb(5 107 78 / 45%);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .market-page {
+    @apply mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-7 lg:px-8;
+  }
+
+  .market-section-title {
+    @apply text-xl font-bold tracking-tight text-slate-900 sm:text-2xl;
+  }
+
+  .market-card {
+    @apply rounded-2xl border border-slate-200 bg-white shadow-sm;
   }
 }
 

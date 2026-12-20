@@ -150,19 +150,14 @@ export const OrdersPage: React.FC = () => {
       (pos) => {
         const { latitude, longitude } = pos.coords;
         setGpsCoordinates({ lat: latitude, lng: longitude });
-        // Format readable address
-        const detectedAddress = `Near KG 125 St, Kimironko, Kigali (GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+        const detectedAddress = `GPS coordinates: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
         setProfAddress(detectedAddress);
         setIsLocatingGps(false);
         showToast('GPS coordinates acquired successfully!');
       },
       (err) => {
         setIsLocatingGps(false);
-        // Fallback demo Kigali location
-        const fallback = 'KN 4 Ave, Nyarugenge, Kigali (-1.9536, 30.0605)';
-        setProfAddress(fallback);
-        setGpsCoordinates({ lat: -1.9536, lng: 30.0605 });
-        showToast('Using approximate Kigali GPS coordinates: ' + err.message, 'info');
+        showToast(`Could not get your location: ${err.message}. Enter your delivery address manually or allow location access.`, 'error');
       },
       { timeout: 10000, enableHighAccuracy: true }
     );
@@ -209,17 +204,17 @@ export const OrdersPage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24">
+    <div className="market-page pb-24">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         
         {/* Left Side Navigation (Desktop Sticky) */}
         <div className="hidden lg:block lg:col-span-3 space-y-2 sticky top-4 self-start">
-          <div className="bg-white p-2.5 rounded-2xl border border-gray-100 shadow-xs space-y-1">
+          <div className="market-card p-2.5 space-y-1">
             <button
               onClick={() => setActiveTab('orders')}
               className={`w-full text-left px-4 py-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center justify-between ${
                 activeTab === 'orders'
-                  ? 'bg-[#00A896] text-white shadow-xs'
+                  ? 'bg-[#056B4E] text-white shadow-xs'
                   : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
@@ -228,7 +223,7 @@ export const OrdersPage: React.FC = () => {
                 <span>My Orders</span>
               </div>
               {activeOrders.length > 0 ? (
-                <span className="bg-[#F06522] text-white text-[10px] font-black px-2 py-0.5 rounded-full animate-pulse">
+                <span className="bg-[#F06522] text-white text-[10px] font-bold px-2 py-0.5 rounded-full animate-pulse">
                   {activeOrders.length} Active
                 </span>
               ) : (
@@ -268,7 +263,7 @@ export const OrdersPage: React.FC = () => {
               onClick={() => setActiveTab('profile')}
               className={`w-full text-left px-4 py-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center justify-between ${
                 activeTab === 'profile'
-                  ? 'bg-[#00A896] text-white shadow-xs'
+                  ? 'bg-[#056B4E] text-white shadow-xs'
                   : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
@@ -291,8 +286,8 @@ export const OrdersPage: React.FC = () => {
               {/* Header text with Sub-Tab switcher */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center space-x-2">
-                  <span className="w-1.5 h-5 sm:h-6 bg-[#00A896] rounded-full"></span>
-                  <h1 className="text-xl sm:text-2xl font-black text-[#0F172A] tracking-tight">
+                  <span className="w-1.5 h-5 sm:h-6 bg-[#056B4E] rounded-full"></span>
+                  <h1 className="text-xl sm:text-2xl font-bold text-[#0F172A] tracking-tight">
                     My Orders & Live Dispatch
                   </h1>
                 </div>
@@ -334,8 +329,8 @@ export const OrdersPage: React.FC = () => {
               {ordersSubTab === 'active' && (
                 <div className="space-y-6">
                   {activeOrders.length === 0 ? (
-                    <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-gray-100 space-y-3 shadow-xs">
-                      <div className="w-14 h-14 rounded-full bg-[#E6F7F5] text-[#00A896] flex items-center justify-center mx-auto">
+                    <div className="bg-white rounded-2xl p-8 sm:p-12 text-center border border-gray-100 space-y-3 shadow-xs">
+                      <div className="w-14 h-14 rounded-full bg-[#EAF8F2] text-[#056B4E] flex items-center justify-center mx-auto">
                         <ShoppingBag className="w-7 h-7" />
                       </div>
                       <h3 className="text-base font-bold text-gray-900">No Active Deliveries Right Now</h3>
@@ -362,7 +357,7 @@ export const OrdersPage: React.FC = () => {
                       return (
                         <div 
                           key={order.id}
-                          className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6"
+                          className="bg-white rounded-2xl sm:rounded-2xl p-4 sm:p-7 border border-gray-100 shadow-sm space-y-5 sm:space-y-6"
                         >
                           {/* Order Header Info */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
@@ -370,7 +365,7 @@ export const OrdersPage: React.FC = () => {
                               <ShopImage
                                 src={shopInfo?.image}
                                 name={order.shopName}
-                                className="w-11 h-11 rounded-2xl object-cover ring-2 ring-[#00A896]/20 shrink-0"
+                                className="w-11 h-11 rounded-2xl object-cover ring-2 ring-[#056B4E]/20 shrink-0"
                               />
                               <div>
                                 <div className="flex items-center space-x-2">
@@ -392,7 +387,7 @@ export const OrdersPage: React.FC = () => {
                               <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
                                 order.status === 'Delivered'
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-[#E6F7F5] text-[#00A896] border-[#00A896]/30'
+                                  : 'bg-[#EAF8F2] text-[#056B4E] border-[#056B4E]/30'
                               }`}>
                                 {order.status}
                               </span>
@@ -427,7 +422,7 @@ export const OrdersPage: React.FC = () => {
                                   <div 
                                     key={step} 
                                     className={`transition-colors truncate ${
-                                      isCurrent ? 'text-[#00A896] font-bold' : isPassed ? 'text-gray-800' : 'text-gray-400'
+                                      isCurrent ? 'text-[#056B4E] font-bold' : isPassed ? 'text-gray-800' : 'text-gray-400'
                                     }`}
                                   >
                                     {step}
@@ -438,7 +433,7 @@ export const OrdersPage: React.FC = () => {
 
                             <div className="relative h-2 bg-gray-100 rounded-full overflow-hidden">
                               <div 
-                                className="absolute top-0 bottom-0 left-0 bg-gradient-to-r from-[#00A896] to-[#028090] rounded-full transition-all duration-500"
+                                className="absolute top-0 bottom-0 left-0 bg-gradient-to-r from-[#056B4E] to-[#028090] rounded-full transition-all duration-500"
                                 style={{ width: `${Math.min(100, ((currentStepIdx + 1) / orderSteps.length) * 100)}%` }}
                               />
                             </div>
@@ -487,7 +482,7 @@ export const OrdersPage: React.FC = () => {
                                       )}
                                     </button>
                                   </div>
-                                  <div className="text-base font-black font-mono text-gray-900 tracking-wide">
+                                  <div className="text-base font-bold font-mono text-gray-900 tracking-wide">
                                     {momoMerchantCode}
                                   </div>
                                   <div className="text-[11px] text-gray-600 font-semibold truncate">
@@ -538,12 +533,12 @@ export const OrdersPage: React.FC = () => {
                                     <div className="flex items-center space-x-2 text-emerald-800">
                                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                                       <span className="font-semibold truncate max-w-[170px]">
-                                        Proof attached ({order.paymentProofUrl.startsWith('data:') ? 'Device Image' : order.paymentProofUrl})
+                                        Proof attached ({order.paymentProofUrl.startsWith('data:') ? 'Device Image' : 'Secure upload'})
                                       </span>
                                     </div>
                                     <button
                                       onClick={() => setUploadPaymentProofModalOrder(order)}
-                                      className="text-[11px] font-bold text-[#00A896] hover:underline cursor-pointer"
+                                      className="text-[11px] font-bold text-[#056B4E] hover:underline cursor-pointer"
                                     >
                                       Update
                                     </button>
@@ -565,7 +560,7 @@ export const OrdersPage: React.FC = () => {
                               <div className="space-y-3">
                                 <div className="flex items-center justify-between">
                                   <div className="text-xs font-bold text-gray-900 uppercase tracking-wider flex items-center space-x-1.5">
-                                    <Bike className="w-4 h-4 text-[#00A896]" />
+                                    <Bike className="w-4 h-4 text-[#056B4E]" />
                                     <span>Assigned Delivery Rider</span>
                                   </div>
                                   {order.rider ? (
@@ -582,7 +577,7 @@ export const OrdersPage: React.FC = () => {
                                 {order.rider ? (
                                   <div className="bg-white p-3 rounded-xl border border-gray-200/80 flex items-center justify-between">
                                     <div className="flex items-center space-x-3">
-                                      <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#056B4E] to-[#00A896] text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
+                                      <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#056B4E] to-[#056B4E] text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
                                         {order.rider.letter || order.rider.name.charAt(0)}
                                       </div>
                                       <div>
@@ -603,7 +598,7 @@ export const OrdersPage: React.FC = () => {
                                     <button
                                       onClick={() => handleCallRider(order.rider?.phone || '+250 788 000 000', order.rider?.name || 'Rider')}
                                       disabled={callingRider}
-                                      className="p-2.5 rounded-full bg-[#00A896] hover:bg-[#008B7A] text-white shadow-xs cursor-pointer transition-transform active:scale-95"
+                                      className="p-2.5 rounded-full bg-[#056B4E] hover:bg-[#03523B] text-white shadow-xs cursor-pointer transition-transform active:scale-95"
                                       title="Call Rider"
                                     >
                                       <Phone className="w-4 h-4" />
@@ -613,14 +608,14 @@ export const OrdersPage: React.FC = () => {
                                   <div className="bg-white p-3.5 rounded-xl border border-gray-200 text-xs text-gray-500 text-center space-y-1">
                                     <Clock className="w-5 h-5 text-amber-500 mx-auto" />
                                     <p className="font-semibold text-gray-700">Waiting for Rider Assignment</p>
-                                    <p className="text-[11px]">The shop is packing your items. A verified Kigali rider will be assigned shortly.</p>
+                                    <p className="text-[11px]">The shop is packing your items. A verified local rider will be assigned shortly.</p>
                                   </div>
                                 )}
 
                                 {/* Delivery Address Box */}
                                 <div className="text-xs text-gray-600 bg-white p-2.5 rounded-xl border border-gray-200/80 space-y-0.5">
                                   <div className="font-bold text-gray-800 flex items-center space-x-1">
-                                    <MapPin className="w-3.5 h-3.5 text-[#00A896]" />
+                                    <MapPin className="w-3.5 h-3.5 text-[#056B4E]" />
                                     <span>Delivering to:</span>
                                   </div>
                                   <p className="pl-4 text-gray-600">{order.deliveryAddress}</p>
@@ -651,11 +646,13 @@ export const OrdersPage: React.FC = () => {
                             </span>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               {order.items.map((it, idx) => (
-                                <div key={it.product?.id || idx} className="flex items-center justify-between bg-white p-2 rounded-xl border border-gray-200/60">
-                                  <div className="flex items-center space-x-2">
-                                    <span className="font-bold text-[#00A896]">{it.quantity}x</span>
-                                    <span className="font-medium text-gray-900 truncate max-w-[140px] sm:max-w-[180px]">{it.product?.name || 'Item'}</span>
-                                    <span className="text-[10px] text-gray-400">({it.product?.unit || 'unit'})</span>
+                                <div key={`${it.product?.id || idx}-${it.variantId || idx}`} className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-gray-200/60">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-bold text-[#056B4E]">{it.quantity}x</span>
+                                      <span className="truncate font-medium text-gray-900">{it.product?.name || 'Item'}</span>
+                                    </div>
+                                    {it.selectedAttributes && <p className="truncate text-[10px] text-gray-500">{Object.entries(it.selectedAttributes).map(([name, value]) => `${name}: ${value}`).join(' · ')}</p>}
                                   </div>
                                   <span className="font-semibold text-gray-700">{(it.price * it.quantity).toLocaleString()} RWF</span>
                                 </div>
@@ -674,7 +671,7 @@ export const OrdersPage: React.FC = () => {
               {ordersSubTab === 'history' && (
                 <div className="space-y-3">
                   {historyOrders.length === 0 ? (
-                    <div className="bg-white rounded-3xl p-8 text-center border border-gray-100 text-xs text-gray-500 space-y-3">
+                    <div className="bg-white rounded-2xl p-8 text-center border border-gray-100 text-xs text-gray-500 space-y-3">
                       <p>No completed or cancelled orders in your past history yet.</p>
                       <button
                         onClick={() => setCurrentPage('shops')}
@@ -687,7 +684,7 @@ export const OrdersPage: React.FC = () => {
                     historyOrders.map((ord) => (
                       <div
                         key={ord.id}
-                        className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-xs hover:border-[#00A896]/30 transition-all space-y-3 text-xs"
+                        className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-xs hover:border-[#056B4E]/30 transition-all space-y-3 text-xs"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
                           <div>
@@ -705,7 +702,7 @@ export const OrdersPage: React.FC = () => {
 
                           <div className="flex items-center space-x-2">
                             {ord.status === 'Delivered' ? (
-                              <span className="bg-[#EAF8F2] text-[#00A896] font-bold px-3 py-1 rounded-full text-xs">
+                              <span className="bg-[#EAF8F2] text-[#056B4E] font-bold px-3 py-1 rounded-full text-xs">
                                 ✓ Delivered
                               </span>
                             ) : (
@@ -720,7 +717,7 @@ export const OrdersPage: React.FC = () => {
                         {ord.rider && (
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-gray-600 bg-gray-50 p-2.5 rounded-xl gap-2">
                             <div className="flex items-center space-x-2">
-                              <Bike className="w-3.5 h-3.5 text-[#00A896]" />
+                              <Bike className="w-3.5 h-3.5 text-[#056B4E]" />
                               <span>Delivered by <strong>{ord.rider.name}</strong> ({ord.rider.motorcyclePlate})</span>
                             </div>
 
@@ -742,7 +739,7 @@ export const OrdersPage: React.FC = () => {
                                 onClick={() => {
                                   setOrderToComplete(ord);
                                 }}
-                                className="text-[#00A896] font-bold hover:underline cursor-pointer flex items-center space-x-1"
+                                className="text-[#056B4E] font-bold hover:underline cursor-pointer flex items-center space-x-1"
                               >
                                 <Star className="w-3 h-3 text-amber-400" />
                                 <span>Rate Rider</span>
@@ -762,8 +759,8 @@ export const OrdersPage: React.FC = () => {
               TAB 2: PROFILE & GPS LOCATION & MOMO PAYMENT SETTINGS
              ======================================================== */}
           {activeTab === 'profile' && !currentUser && (
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-8 border border-gray-100 shadow-xs text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-[#E6F7F5] text-[#00A896] flex items-center justify-center mx-auto">
+            <div className="bg-white rounded-2xl sm:rounded-2xl p-8 border border-gray-100 shadow-xs text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#EAF8F2] text-[#056B4E] flex items-center justify-center mx-auto">
                 <UserIcon className="w-7 h-7" />
               </div>
               <div>
@@ -772,7 +769,7 @@ export const OrdersPage: React.FC = () => {
               </div>
               <button
                 onClick={() => openLoginModal()}
-                className="px-6 py-2.5 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                className="px-6 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
               >
                 Sign In
               </button>
@@ -780,7 +777,7 @@ export const OrdersPage: React.FC = () => {
           )}
 
           {activeTab === 'profile' && currentUser && (
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-gray-100 shadow-xs space-y-6">
+            <div className="bg-white rounded-2xl sm:rounded-2xl p-5 sm:p-7 border border-gray-100 shadow-xs space-y-6">
               
               {/* Profile Card Header */}
               <div className="flex items-center space-x-4 pb-4 border-b border-gray-100">
@@ -788,10 +785,10 @@ export const OrdersPage: React.FC = () => {
                   <img
                     src={currentUser.avatar}
                     alt={currentUser.name}
-                    className="w-16 h-16 rounded-full object-cover ring-4 ring-[#00A896]/20 shadow-xs shrink-0"
+                    className="w-16 h-16 rounded-full object-cover ring-4 ring-[#056B4E]/20 shadow-xs shrink-0"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-[#00A896] text-white text-xl font-black flex items-center justify-center ring-4 ring-[#00A896]/20 shadow-xs shrink-0">
+                  <div className="w-16 h-16 rounded-full bg-[#056B4E] text-white text-xl font-bold flex items-center justify-center ring-4 ring-[#056B4E]/20 shadow-xs shrink-0">
                     {(currentUser.name || 'U').trim().charAt(0).toUpperCase()}
                   </div>
                 )}
@@ -800,7 +797,7 @@ export const OrdersPage: React.FC = () => {
                     {currentUser.name}
                   </h2>
                   <p className="text-xs sm:text-sm text-gray-500">{currentUser.email}</p>
-                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#E6F7F5] text-[#00A896]">
+                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#EAF8F2] text-[#056B4E]">
                     Rwanda Verified Client
                   </span>
                 </div>
@@ -812,7 +809,7 @@ export const OrdersPage: React.FC = () => {
                 {/* Section 1: Customer Contact Info */}
                 <div className="space-y-3">
                   <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-2">
-                    <UserIcon className="w-4 h-4 text-[#00A896]" />
+                    <UserIcon className="w-4 h-4 text-[#056B4E]" />
                     <span>Personal & Contact Info</span>
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -823,7 +820,7 @@ export const OrdersPage: React.FC = () => {
                         value={profName}
                         onChange={(e) => setProfName(e.target.value)}
                         required
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                       />
                     </div>
                     <div>
@@ -833,7 +830,7 @@ export const OrdersPage: React.FC = () => {
                         value={profPhone}
                         onChange={(e) => setProfPhone(e.target.value)}
                         required
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                       />
                     </div>
                     <div>
@@ -843,7 +840,7 @@ export const OrdersPage: React.FC = () => {
                         value={profEmail}
                         onChange={(e) => setProfEmail(e.target.value)}
                         required
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                       />
                     </div>
                   </div>
@@ -853,7 +850,7 @@ export const OrdersPage: React.FC = () => {
                 <div className="space-y-3 pt-3 border-t border-gray-100">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-2">
-                      <Navigation className="w-4 h-4 text-[#00A896]" />
+                      <Navigation className="w-4 h-4 text-[#056B4E]" />
                       <span>GPS Delivery Location</span>
                     </h3>
                     <span className="text-[11px] text-emerald-600 font-semibold">
@@ -861,7 +858,7 @@ export const OrdersPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="p-4 bg-[#E6F7F5]/40 border border-[#00A896]/30 rounded-2xl space-y-3">
+                  <div className="p-4 bg-[#EAF8F2]/40 border border-[#056B4E]/30 rounded-2xl space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <p className="text-gray-700 leading-snug">
                         Enable instant GPS localization so riders can pinpoint your building or gate without confusion.
@@ -870,7 +867,7 @@ export const OrdersPage: React.FC = () => {
                         type="button"
                         onClick={handleDetectGps}
                         disabled={isLocatingGps}
-                        className="px-4 py-2 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center justify-center space-x-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                        className="px-4 py-2 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center justify-center space-x-1.5 cursor-pointer shrink-0 disabled:opacity-50"
                       >
                         <Navigation className={`w-3.5 h-3.5 ${isLocatingGps ? 'animate-spin' : ''}`} />
                         <span>{isLocatingGps ? 'Locating via GPS...' : 'Detect GPS Location'}</span>
@@ -883,13 +880,13 @@ export const OrdersPage: React.FC = () => {
                         type="text"
                         value={profAddress}
                         onChange={(e) => setProfAddress(e.target.value)}
-                        placeholder="e.g. KG 125 St, House 42, Kimironko, Kigali"
-                        className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#00A896]"
+                  placeholder="Street, building, neighborhood, district"
+                        className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#056B4E]"
                       />
                     </div>
 
                     {gpsCoordinates && (
-                      <div className="text-[11px] text-[#056B4E] font-medium flex items-center space-x-1.5 bg-white p-2 rounded-xl border border-[#00A896]/20">
+                      <div className="text-[11px] text-[#056B4E] font-medium flex items-center space-x-1.5 bg-white p-2 rounded-xl border border-[#056B4E]/20">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span>GPS Coordinates locked: {gpsCoordinates.lat.toFixed(5)}, {gpsCoordinates.lng.toFixed(5)}</span>
                       </div>
@@ -949,7 +946,7 @@ export const OrdersPage: React.FC = () => {
                 <div className="pt-2">
                   <button
                     type="submit"
-                    className="w-full sm:w-auto px-6 py-2.5 bg-[#00A896] hover:bg-[#008B7A] text-white font-bold rounded-xl text-xs transition-all shadow-md cursor-pointer"
+                    className="w-full sm:w-auto px-6 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-md cursor-pointer"
                   >
                     Save Profile, GPS & Payment Settings
                   </button>
@@ -983,7 +980,7 @@ export const OrdersPage: React.FC = () => {
           onClick={() => setOrderToCancel(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
@@ -1035,13 +1032,13 @@ export const OrdersPage: React.FC = () => {
           onClick={() => setOrderToComplete(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-150 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
               <div className="flex items-center space-x-2">
                 <PackageCheck className="w-5 h-5 text-[#056B4E]" />
-                <h3 className="text-base font-black text-gray-900">Confirm Order Arrival</h3>
+                <h3 className="text-base font-bold text-gray-900">Confirm Order Arrival</h3>
               </div>
               <button
                 onClick={() => setOrderToComplete(null)}
@@ -1092,11 +1089,11 @@ export const OrdersPage: React.FC = () => {
                 ))}
               </div>
               <p className="text-center text-[11px] font-bold text-amber-600">
-                {selectedRating === 5 && '⭐⭐⭐⭐⭐ Exceptional Service!'}
-                {selectedRating === 4 && '⭐⭐⭐⭐ Great Delivery!'}
-                {selectedRating === 3 && '⭐⭐⭐ Good Service'}
-                {selectedRating === 2 && '⭐⭐ Below Expectations'}
-                {selectedRating === 1 && '⭐ Poor Service'}
+                {selectedRating === 5 && 'Exceptional service'}
+                {selectedRating === 4 && 'Great delivery'}
+                {selectedRating === 3 && 'Good service'}
+                {selectedRating === 2 && 'Below expectations'}
+                {selectedRating === 1 && 'Poor service'}
               </p>
             </div>
 
@@ -1105,11 +1102,11 @@ export const OrdersPage: React.FC = () => {
               <span className="text-[11px] font-semibold text-gray-600">Quick Compliment Tag:</span>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  '⚡ Fast Delivery',
-                  '🤝 Polite & Friendly',
-                  '📦 Careful Handling',
-                  '🎯 On-Time Arrival',
-                  '🛡️ Safe Driving'
+                  'Fast Delivery',
+                  'Polite & Friendly',
+                  'Careful Handling',
+                  'On-Time Arrival',
+                  'Safe Driving'
                 ].map((tag) => (
                   <button
                     key={tag}

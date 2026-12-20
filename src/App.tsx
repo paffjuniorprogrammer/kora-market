@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
 import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -7,37 +7,66 @@ import { UploadProofModal } from './components/UploadProofModal';
 import { AuthModal, CompleteProfileModal } from './components/AuthModal';
 import { ShopApplicationModal } from './components/ShopApplicationModal';
 import { RiderApplicationModal } from './components/RiderApplicationModal';
-import { HomePage } from './pages/HomePage';
-import { ShopsPage } from './pages/ShopsPage';
-import { ShopDetailPage } from './pages/ShopDetailPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { SellerDashboard } from './pages/SellerDashboard';
-import { AdminControlPage } from './pages/AdminControlPage';
-import { HelpPage } from './pages/HelpPage';
-import { CheckCircle2, Info, AlertCircle } from 'lucide-react';
+import { CheckCircle2, Info, AlertCircle, LoaderCircle } from 'lucide-react';
+
+const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })));
+const ShopsPage = lazy(() => import('./pages/ShopsPage').then((module) => ({ default: module.ShopsPage })));
+const ShopDetailPage = lazy(() => import('./pages/ShopDetailPage').then((module) => ({ default: module.ShopDetailPage })));
+const OrdersPage = lazy(() => import('./pages/OrdersPage').then((module) => ({ default: module.OrdersPage })));
+const HelpPage = lazy(() => import('./pages/HelpPage').then((module) => ({ default: module.HelpPage })));
+
+const SellerDashboard = lazy(() =>
+  import('./pages/SellerDashboard').then((module) => ({ default: module.SellerDashboard }))
+);
+const AdminControlPage = lazy(() =>
+  import('./pages/AdminControlPage').then((module) => ({ default: module.AdminControlPage }))
+);
 
 const MarketplaceApp: React.FC = () => {
-  const { currentPage, toasts } = useMarketplace();
+  const { currentPage, toasts, backendStatus, authLoading } = useMarketplace();
 
   const isSellerPortal = currentPage === 'seller';
   const isAdminPortal = currentPage === 'admin';
   const isClientInterface = !isSellerPortal && !isAdminPortal;
 
   return (
-    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-between selection:bg-[#00A896]/20 font-sans antialiased text-gray-900 overflow-x-clip">
+    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-between selection:bg-[#056B4E]/15 font-sans antialiased text-slate-900 overflow-x-clip">
       
       {/* Main Client Navigation Header (visible on client pages) */}
       {isClientInterface && <Header />}
 
+      {(backendStatus === 'error' || backendStatus === 'not-configured') && (
+        <div
+          role="status"
+          className={`px-4 py-2 text-center text-xs font-semibold ${
+            backendStatus === 'error'
+              ? 'bg-rose-100 text-rose-800'
+              : 'bg-amber-100 text-amber-900'
+          }`}
+        >
+          {backendStatus === 'error'
+            ? 'Could not load marketplace data. Check your Supabase project configuration and apply all database migrations.'
+            : 'Supabase is not configured. Demo data is shown; authentication and applications are unavailable.'}
+        </div>
+      )}
       {/* Main Content Area */}
       <main className="flex-1 w-full">
-        {currentPage === 'home' && <HomePage />}
-        {currentPage === 'shops' && <ShopsPage />}
-        {currentPage === 'shop-detail' && <ShopDetailPage />}
-        {(currentPage === 'orders' || currentPage === 'profile') && <OrdersPage />}
-        {currentPage === 'seller' && <SellerDashboard />}
-        {currentPage === 'admin' && <AdminControlPage />}
-        {currentPage === 'help' && <HelpPage />}
+        <Suspense fallback={<div role="status" className="mx-auto flex min-h-[50vh] max-w-7xl flex-col items-center justify-center gap-3 px-4 text-center text-sm font-medium text-slate-500"><LoaderCircle className="h-7 w-7 animate-spin text-[#056B4E]" />Loading Kora Market…</div>}>
+          {authLoading ? (
+            <div role="status" className="mx-auto flex min-h-[50vh] max-w-7xl flex-col items-center justify-center gap-3 px-4 text-center text-sm font-medium text-slate-500">
+              <LoaderCircle className="h-7 w-7 animate-spin text-[#056B4E]" />
+              Checking your Kora Market session…
+            </div>
+          ) : <>
+            {currentPage === 'home' && <HomePage />}
+            {currentPage === 'shops' && <ShopsPage />}
+            {currentPage === 'shop-detail' && <ShopDetailPage />}
+            {(currentPage === 'orders' || currentPage === 'profile') && <OrdersPage />}
+            {currentPage === 'seller' && <SellerDashboard />}
+            {currentPage === 'admin' && <AdminControlPage />}
+            {currentPage === 'help' && <HelpPage />}
+          </>}
+        </Suspense>
       </main>
 
       {/* Modals & Drawers */}

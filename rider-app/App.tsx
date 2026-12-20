@@ -1,14 +1,59 @@
-import { Component, useEffect, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps, ErrorInfo, ReactNode } from 'react';
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+  Vibration,
+} from 'react-native';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './lib/supabase';
 import RiderMap from './components/RiderMap';
-
 import type { RiderOrder } from './types';
+
 type LedgerRow = { id: string; direction: string; amount_rwf: number; description: string; created_at: string };
-type WithdrawalRow = { id: string; amount_rwf: number; status: string; requested_at: string; admin_note: string | null; transaction_reference: string | null };
+type WithdrawalRow = {
+  id: string;
+  amount_rwf: number;
+  status: string;
+  requested_at: string;
+  admin_note: string | null;
+  transaction_reference: string | null;
+};
+
+const BRAND = '#056B4E';
+const BRAND_DARK = '#0A2E23';
+const BRAND_SOFT = '#EAF8F2';
+const ACCENT = '#F06522';
+const BG = '#F8FAF9';
+const BORDER = '#E2E8F0';
+const INK = '#0F172A';
+const MUTED = '#64748B';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
 
 const readableError = (error: unknown): string => {
   if (error instanceof Error) return error.message;
@@ -23,12 +68,26 @@ const readableError = (error: unknown): string => {
   return String(error || 'Unknown error');
 };
 
+const formatCountdown = (expiresAt: string | null | undefined, nowMs: number): string | null => {
+  if (!expiresAt) return null;
+  const remainingSec = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - nowMs) / 1000));
+  if (!Number.isFinite(remainingSec)) return null;
+  if (remainingSec === 0) return 'Expiring…';
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
+  return mins > 0 ? `${mins}:${String(secs).padStart(2, '0')} left` : `${secs}s left`;
+};
+
 function RiderIcon({ ready, ...props }: ComponentProps<typeof Ionicons> & { ready: boolean }) {
   return ready ? <Ionicons {...props} /> : null;
 }
 
 export default function App() {
-  return <RiderErrorBoundary><RiderApp /></RiderErrorBoundary>;
+  return (
+    <RiderErrorBoundary>
+      <RiderApp />
+    </RiderErrorBoundary>
+  );
 }
 
 function RiderApp() {
@@ -38,11 +97,16 @@ function RiderApp() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [message, setMessage] = useState('');
   const [active, setActive] = useState(false);
   const [tab, setTab] = useState<'deliveries' | 'wallet' | 'profile'>('deliveries');
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [earnings, setEarnings] = useState(0);
+  const [walletReadyFor, setWalletReadyFor] = useState<string | null>(null);
+  const lastWalletBalance = useRef<{ userId: string; value: number } | null>(null);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([]);
   const [completedCount, setCompletedCount] = useState(0);
@@ -51,6 +115,27 @@ function RiderApp() {
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locationSettingsNeeded, setLocationSettingsNeeded] = useState(false);
   const [changingAvailability, setChangingAvailability] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [offerDialogId, setOfferDialogId] = useState<string | null>(null);
+  const [expandedOfferItems, setExpandedOfferItems] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    void Notifications.setNotificationChannelAsync('rider-orders', {
+      name: 'Delivery offers',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 160, 250],
+      sound: 'default',
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!sessionUser) return;
+    void Notifications.getPermissionsAsync()
+      .then((permission) => permission.granted ? permission : Notifications.requestPermissionsAsync())
+      .catch((error) => setMessage(`Order alerts are disabled: ${readableError(error)}`));
+  }, [sessionUser?.id]);
 
   useEffect(() => {
     let mounted = true;
@@ -58,54 +143,130 @@ function RiderApp() {
     return () => { mounted = false; };
   }, []);
 
-  const load = async (userId: string) => {
+  // Tick every second only when an incoming offer with an expiry timestamp is visible
+  const hasTimedOffer = orders.some((order) => Boolean(order.offer_expires_at));
+  useEffect(() => {
+    if (!hasTimedOffer) return;
+    const interval = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [hasTimedOffer]);
+
+  const incomingOffer = orders.find((order) => Boolean(order.offer_expires_at) && ['accepted', 'preparing'].includes(order.status));
+  useEffect(() => {
+    if (!incomingOffer) return;
+    setOfferDialogId(incomingOffer.id);
+    setExpandedOfferItems(false);
+    Vibration.vibrate([0, 250, 160, 250]);
+    void Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'New delivery offer',
+        body: `${incomingOffer.shop_name || 'Shop'} · ${Number(incomingOffer.delivery_fee_rwf).toLocaleString()} RWF delivery fee`,
+        sound: 'default',
+        data: { orderId: incomingOffer.id },
+      },
+      trigger: null,
+    });
+  }, [incomingOffer?.id]);
+
+  const load = useCallback(async (userId: string) => {
     const [presenceResult, assignedResult, offerResult] = await Promise.all([
       supabase.from('rider_profiles').select('is_active,latitude,longitude').eq('user_id', userId).maybeSingle(),
-      supabase.from('orders').select('id,order_number,status,customer_name,customer_phone,delivery_address,delivery_fee_rwf,shop_id,delivery_latitude,delivery_longitude,order_items(product_name,quantity)').eq('rider_id', userId).in('status', ['rider_assigned', 'picked_up']).order('created_at', { ascending: false }),
-      supabase.from('rider_order_offers').select('order_id,expires_at,orders(id,order_number,status,customer_name,customer_phone,delivery_address,delivery_fee_rwf,shop_id,delivery_latitude,delivery_longitude,order_items(product_name,quantity))').eq('rider_id', userId).eq('state', 'offered').gt('expires_at', new Date().toISOString())
+      supabase
+        .from('orders')
+        .select('id,order_number,status,customer_name,customer_phone,delivery_address,delivery_fee_rwf,shop_id,delivery_latitude,delivery_longitude,order_items(product_name,quantity)')
+        .eq('rider_id', userId)
+        .in('status', ['rider_assigned', 'picked_up'])
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('rider_order_offers')
+        .select('order_id,expires_at,orders(id,order_number,status,customer_name,customer_phone,delivery_address,delivery_fee_rwf,shop_id,delivery_latitude,delivery_longitude,order_items(product_name,quantity))')
+        .eq('rider_id', userId)
+        .eq('state', 'offered')
+        .gt('expires_at', new Date().toISOString()),
     ]);
     const dispatchError = presenceResult.error || assignedResult.error || offerResult.error;
-    if (dispatchError) throw new Error(`Rider deliveries could not load: ${dispatchError.message}. Confirm the rider database migration is applied.`);
+    if (dispatchError) {
+      throw new Error(`Rider deliveries could not load: ${dispatchError.message}. Confirm the rider database migration is applied.`);
+    }
     const presence = presenceResult.data;
-    const assigned = assignedResult.data;
+    const assigned = (assignedResult.data || []).map((order: any) => ({ ...order, offer_expires_at: null }));
     const offers = offerResult.data;
     if (presence) {
       setActive(presence.is_active);
-      if (presence.latitude != null && presence.longitude != null) setCoords({ latitude: presence.latitude, longitude: presence.longitude });
+      if (presence.latitude != null && presence.longitude != null) {
+        setCoords({ latitude: presence.latitude, longitude: presence.longitude });
+      }
     }
-    const incoming = (offers || []).flatMap((offer: any) => offer.orders ? [offer.orders] : []);
-    const merged = [...(assigned || []), ...incoming].filter((order, index, all) => all.findIndex((v) => v.id === order.id) === index);
+    const incoming = (offers || []).flatMap((offer: any) =>
+      offer.orders ? [{ ...offer.orders, offer_expires_at: offer.expires_at ?? null }] : []
+    );
+    const merged = [...assigned, ...incoming].filter(
+      (order, index, all) => all.findIndex((v) => v.id === order.id) === index
+    );
     if (merged.length) {
       const shopIds = [...new Set(merged.map((o: any) => o.shop_id))];
       const { data: shops, error: shopError } = await supabase.from('shops').select('id,name,phone').in('id', shopIds);
       if (shopError) throw shopError;
-      setOrders(merged.map((order: any) => {
-        const shop = (shops || []).find((value: any) => value.id === order.shop_id);
-        return { ...order, shop_name: shop?.name || 'Shop', shop_phone: shop?.phone || '' };
-      }));
-    } else setOrders([]);
+      setOrders(
+        merged.map((order: any) => {
+          const shop = (shops || []).find((value: any) => value.id === order.shop_id);
+          return { ...order, shop_name: shop?.name || 'Shop', shop_phone: shop?.phone || '' };
+        })
+      );
+    } else {
+      setOrders([]);
+    }
+
     const [ledgerResult, withdrawalResult, completedResult, reviewResult] = await Promise.all([
       supabase.from('rider_wallet_transactions').select('id,amount_rwf,direction,description,created_at').eq('rider_id', userId).order('created_at', { ascending: false }),
       supabase.from('rider_withdrawal_requests').select('id,amount_rwf,status,requested_at,admin_note,transaction_reference').eq('rider_id', userId).order('requested_at', { ascending: false }),
       supabase.from('orders').select('id', { count: 'exact', head: true }).eq('rider_id', userId).eq('status', 'delivered'),
-      supabase.from('orders').select('rider_rating').eq('rider_id', userId).not('rider_rating', 'is', null)
+      supabase.from('orders').select('rider_rating').eq('rider_id', userId).not('rider_rating', 'is', null),
     ]);
     const accountError = ledgerResult.error || withdrawalResult.error || completedResult.error || reviewResult.error;
-    if (accountError) throw new Error(`Rider account data could not load: ${accountError.message}. Confirm the rider database migration is applied.`);
+    if (accountError) {
+      throw new Error(`Rider account data could not load: ${accountError.message}. Confirm the rider database migration is applied.`);
+    }
     const ledgerRows = ledgerResult.data;
     const withdrawalRows = withdrawalResult.data;
-    const completedCount = completedResult.count || 0;
     const reviews = reviewResult.data;
     setLedger((ledgerRows || []) as LedgerRow[]);
     setWithdrawals((withdrawalRows || []) as WithdrawalRow[]);
-    const earned = (ledgerRows || []).reduce((sum, row) => sum + (row.direction === 'credit' ? Number(row.amount_rwf) : -Number(row.amount_rwf)), 0);
-    const reserved = (withdrawalRows || []).filter((row) => row.status === 'pending').reduce((sum, row) => sum + Number(row.amount_rwf), 0);
+    const earned = (ledgerRows || []).reduce(
+      (sum, row) => sum + (row.direction === 'credit' ? Number(row.amount_rwf) : -Number(row.amount_rwf)),
+      0
+    );
+    const reserved = (withdrawalRows || [])
+      .filter((row) => row.status === 'pending')
+      .reduce((sum, row) => sum + Number(row.amount_rwf), 0);
     setEarnings(earned - reserved);
-    setCompletedCount(completedCount);
-    setRating(reviews?.length ? reviews.reduce((sum, row) => sum + Number(row.rider_rating), 0) / reviews.length : null);
-  };
+    setWalletReadyFor(userId);
+    setCompletedCount(completedResult.count || 0);
+    setRating(
+      reviews?.length
+        ? reviews.reduce((sum, row) => sum + Number(row.rider_rating), 0) / reviews.length
+        : null
+    );
+  }, []);
 
-  const verifyRiderSession = async (user: { id: string; email?: string }) => {
+  useEffect(() => {
+    if (!sessionUser || walletReadyFor !== sessionUser.id) return;
+    const previous = lastWalletBalance.current;
+    if (previous?.userId === sessionUser.id && earnings > previous.value) {
+      void Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Wallet payment received',
+          body: `${(earnings - previous.value).toLocaleString()} RWF has been added to your rider earnings.`,
+          sound: 'default',
+          data: { type: 'wallet-credit' },
+        },
+        trigger: null,
+      });
+    }
+    lastWalletBalance.current = { userId: sessionUser.id, value: earnings };
+  }, [earnings, sessionUser?.id, walletReadyFor]);
+
+  const verifyRiderSession = useCallback(async (user: { id: string; email?: string }) => {
     const { data: riderRole, error } = await supabase
       .from('user_roles')
       .select('role')
@@ -127,16 +288,24 @@ function RiderApp() {
     setMessage('');
     setSessionUser(user);
     return true;
-  };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(async ({ data, error }) => {
-      if (error) throw error;
-      if (data.session?.user) await verifyRiderSession({ id: data.session.user.id, email: data.session.user.email });
-    }).catch((error: unknown) => {
-      if (mounted) setMessage(error instanceof Error ? error.message : 'Could not restore the rider session.');
-    }).finally(() => { if (mounted) setLoading(false); });
+    supabase.auth
+      .getSession()
+      .then(async ({ data, error }) => {
+        if (error) throw error;
+        if (data.session?.user) {
+          await verifyRiderSession({ id: data.session.user.id, email: data.session.user.email });
+        }
+      })
+      .catch((error: unknown) => {
+        if (mounted) setMessage(error instanceof Error ? error.message : 'Could not restore the rider session.');
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       queueMicrotask(() => {
         if (!mounted) return;
@@ -144,24 +313,47 @@ function RiderApp() {
         else setSessionUser(null);
       });
     });
-    return () => { mounted = false; listener.subscription.unsubscribe(); };
-  }, []);
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [verifyRiderSession]);
+
+  const refreshData = useCallback(
+    async (userId: string, showSpinner = false) => {
+      if (showSpinner) setRefreshing(true);
+      try {
+        const { error } = await supabase.rpc('refresh_rider_order_offers');
+        if (error) throw error;
+        await load(userId);
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Unable to refresh rider orders.');
+      } finally {
+        if (showSpinner) setRefreshing(false);
+      }
+    },
+    [load]
+  );
 
   useEffect(() => {
     if (!sessionUser) return;
     let alive = true;
-    const refresh = async () => {
-      try {
-        const { error } = await supabase.rpc('refresh_rider_order_offers');
-        if (error) throw error;
-        await load(sessionUser.id);
-      } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to refresh rider orders.'); }
+    const refresh = () => {
+      if (alive) void refreshData(sessionUser.id, false);
     };
     refresh();
-    const channel = supabase.channel(`rider-${sessionUser.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'rider_order_offers', filter: `rider_id=eq.${sessionUser.id}` }, refresh).on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `rider_id=eq.${sessionUser.id}` }, refresh).subscribe();
-    const timer = setInterval(() => { if (alive) refresh(); }, 12000);
-    return () => { alive = false; clearInterval(timer); void supabase.removeChannel(channel); };
-  }, [sessionUser]);
+    const channel = supabase
+      .channel(`rider-${sessionUser.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rider_order_offers', filter: `rider_id=eq.${sessionUser.id}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `rider_id=eq.${sessionUser.id}` }, refresh)
+      .subscribe();
+    const timer = setInterval(refresh, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [sessionUser, refreshData]);
 
   useEffect(() => {
     if (!sessionUser || !active) return;
@@ -169,20 +361,31 @@ function RiderApp() {
     let subscription: Location.LocationSubscription | undefined;
     const startTracking = async () => {
       const permission = await Location.getForegroundPermissionsAsync();
-      if (!permission.granted) throw new Error('Location permission was removed. Allow it again to stay visible for nearby offers.');
+      if (!permission.granted) {
+        throw new Error('Location permission was removed. Allow it again to stay visible for nearby offers.');
+      }
       subscription = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 25 },
         async (result) => {
           if (stopped) return;
           const next = { latitude: result.coords.latitude, longitude: result.coords.longitude };
           setCoords(next);
-          const { error } = await supabase.rpc('set_rider_availability', { p_active: true, p_latitude: next.latitude, p_longitude: next.longitude });
+          const { error } = await supabase.rpc('set_rider_availability', {
+            p_active: true,
+            p_latitude: next.latitude,
+            p_longitude: next.longitude,
+          });
           if (error && !stopped) setMessage(`Location update failed: ${error.message}`);
         }
       );
     };
-    startTracking().catch((error) => { if (!stopped) setMessage(`GPS tracking could not start: ${readableError(error)}`); });
-    return () => { stopped = true; subscription?.remove(); };
+    startTracking().catch((error) => {
+      if (!stopped) setMessage(`GPS tracking could not start: ${readableError(error)}`);
+    });
+    return () => {
+      stopped = true;
+      subscription?.remove();
+    };
   }, [sessionUser, active]);
 
   const signIn = async () => {
@@ -197,6 +400,17 @@ function RiderApp() {
     } finally {
       setSigningIn(false);
     }
+  };
+
+  const confirmSignOut = () => {
+    if (Platform.OS === 'web') {
+      void supabase.auth.signOut();
+      return;
+    }
+    Alert.alert('Sign out', 'Are you sure you want to sign out of Kora Rider?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void supabase.auth.signOut() },
+    ]);
   };
 
   const toggleAvailability = async (value: boolean) => {
@@ -222,11 +436,13 @@ function RiderApp() {
           throw new Error(`Could not request location permission: ${readableError(error)}`);
         }
         if (!permission.granted) {
-          setMessage(Platform.OS === 'web'
-            ? 'Your browser blocked GPS. Open the site controls beside the address bar, set Location to Allow for localhost:8081, reload, then try Online again. For the Android app, open the Expo QR link in Expo Go instead of the web page.'
-            : permission.canAskAgain
-              ? 'Allow location access so we can find nearby delivery offers.'
-              : 'Location access is blocked for Kora Rider. Open phone app settings and allow location, then try again.');
+          setMessage(
+            Platform.OS === 'web'
+              ? 'Your browser blocked GPS. Allow Location for this site, reload, then try Online again.'
+              : permission.canAskAgain
+                ? 'Allow location access so we can find nearby delivery offers.'
+                : 'Location access is blocked for Kora Rider. Open phone app settings and allow location, then try again.'
+          );
           setLocationSettingsNeeded(true);
           return;
         }
@@ -234,18 +450,22 @@ function RiderApp() {
         try {
           location = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.High,
-            mayShowUserSettingsDialog: true
+            mayShowUserSettingsDialog: true,
           });
         } catch (error) {
           const details = readableError(error);
           if (Platform.OS === 'web' && /denied|permission/i.test(details)) {
             setLocationSettingsNeeded(true);
-            throw new Error('The browser denied GPS. In Chrome, open the site controls beside the address bar > Site settings > Location > Allow for localhost:8081, then reload this page. For Android GPS permissions, open this project in Expo Go from the QR code instead of using Expo Web.');
+            throw new Error('The browser denied GPS. Allow Location in browser site settings and reload.');
           }
           throw new Error(`GPS permission is allowed, but the phone could not get a location fix: ${details}`);
         }
         const point = { latitude: location.coords.latitude, longitude: location.coords.longitude };
-        const { error } = await supabase.rpc('set_rider_availability', { p_active: true, p_latitude: point.latitude, p_longitude: point.longitude });
+        const { error } = await supabase.rpc('set_rider_availability', {
+          p_active: true,
+          p_latitude: point.latitude,
+          p_longitude: point.longitude,
+        });
         if (error) {
           const setupHint = /function .*set_rider_availability|schema cache|does not exist/i.test(error.message)
             ? ' Apply supabase/migrations/20261206110000_rider_dispatch_wallet.sql in your linked Supabase project.'
@@ -256,9 +476,13 @@ function RiderApp() {
         }
         setCoords(point);
         setActive(true);
-        setMessage('You are online. Your location will refresh while Kora Rider is open.');
+        setMessage('You are online. Your location refreshes while Kora Rider is open.');
       } else {
-        const { error } = await supabase.rpc('set_rider_availability', { p_active: false, p_latitude: coords?.latitude ?? null, p_longitude: coords?.longitude ?? null });
+        const { error } = await supabase.rpc('set_rider_availability', {
+          p_active: false,
+          p_latitude: coords?.latitude ?? null,
+          p_longitude: coords?.longitude ?? null,
+        });
         if (error) throw new Error(`Could not go offline: ${error.message}`);
         setActive(false);
         setMessage('You are offline and will not receive new offers.');
@@ -271,101 +495,573 @@ function RiderApp() {
   };
 
   const orderAction = async (order: RiderOrder, accept: boolean) => {
-    const { error } = await supabase.rpc(accept ? 'accept_rider_order_offer' : 'decline_rider_order_offer', { p_order_id: order.id });
-    if (error) setMessage(error.message);
-    else { await load(sessionUser!.id); if (accept) Alert.alert('Delivery accepted', 'This order is now assigned to you.'); }
-  };
-
-  const requestWithdrawal = async () => {
-    const amount = Number(withdrawAmount);
-    if (!Number.isSafeInteger(amount) || amount <= 0) return setMessage('Enter a whole amount greater than zero.');
-    const { error } = await supabase.rpc('request_rider_withdrawal', { p_amount_rwf: amount });
-    if (error) setMessage(error.message); else { setWithdrawAmount(''); setMessage('Withdrawal request sent to the admin for review.'); await load(sessionUser!.id); }
-  };
-
-  const advanceOrder = async (order: RiderOrder, status: 'picked_up' | 'delivered') => {
-    const { error } = await supabase.rpc('advance_rider_order', { p_order_id: order.id, p_next_status: status });
-    if (error) setMessage(error.message);
-    else await load(sessionUser!.id);
-  };
-
-  const navigateTo = async (order: RiderOrder) => {
-    const target = order.status === 'rider_assigned' ? 'pickup' : 'delivery';
-    if (target === 'delivery' && order.delivery_latitude != null && order.delivery_longitude != null) {
-      await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${order.delivery_latitude},${order.delivery_longitude}&travelmode=driving`);
-    } else {
-      const shop = await supabase.from('shops').select('latitude,longitude,street,district').eq('id', order.shop_id).maybeSingle();
-      if (shop.data?.latitude != null && shop.data?.longitude != null) await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${shop.data.latitude},${shop.data.longitude}&travelmode=driving`);
-      else setMessage('The shop has no map coordinates yet. Contact the shop for pickup directions.');
+    if (!sessionUser || busyOrderId) return;
+    setBusyOrderId(order.id);
+    try {
+      const { error } = await supabase.rpc(
+        accept ? 'accept_rider_order_offer' : 'decline_rider_order_offer',
+        { p_order_id: order.id }
+      );
+      if (error) setMessage(error.message);
+      else {
+        if (accept) setOfferDialogId(null);
+        await load(sessionUser.id);
+        if (accept) Alert.alert('Delivery accepted', 'This order is now assigned to you.');
+      }
+    } catch (error) {
+      setMessage(`Could not ${accept ? 'accept' : 'decline'} this delivery: ${readableError(error)}`);
+    } finally {
+      setBusyOrderId(null);
     }
   };
 
-  if (loading) return <SafeAreaView style={styles.loadingScreen}><StatusBar barStyle="dark-content" /><ActivityIndicator size="large" color="#087f68" /><Text style={styles.loadingText}>Checking your rider account...</Text></SafeAreaView>;
-  if (!sessionUser) return <RiderLogin email={email} password={password} message={message} signingIn={signingIn} setEmail={setEmail} setPassword={setPassword} onSubmit={signIn} />;
+  const requestWithdrawal = async () => {
+    if (!sessionUser || withdrawing) return;
+    const amount = Number(withdrawAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return setMessage('Enter a whole amount greater than zero.');
+    }
+    setWithdrawing(true);
+    try {
+      const { error } = await supabase.rpc('request_rider_withdrawal', { p_amount_rwf: amount });
+      if (error) setMessage(error.message);
+      else {
+        setWithdrawAmount('');
+        setMessage('Withdrawal request sent to the admin for review.');
+        await load(sessionUser.id);
+      }
+    } catch (error) {
+      setMessage(`Could not request a withdrawal: ${readableError(error)}`);
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
+  const advanceOrder = async (order: RiderOrder, status: 'picked_up' | 'delivered') => {
+    if (!sessionUser || busyOrderId) return;
+    setBusyOrderId(order.id);
+    try {
+      const { error } = await supabase.rpc('advance_rider_order', {
+        p_order_id: order.id,
+        p_next_status: status,
+      });
+      if (error) setMessage(error.message);
+      else await load(sessionUser.id);
+    } catch (error) {
+      setMessage(`Could not update delivery progress: ${readableError(error)}`);
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const callPhone = async (phone: string | undefined, label: string) => {
+    const cleaned = (phone || '').trim();
+    if (!cleaned) {
+      setMessage(`No phone number provided for ${label}.`);
+      return;
+    }
+    try {
+      await Linking.openURL(`tel:${cleaned}`);
+    } catch {
+      setMessage(`Could not open phone dialer for ${cleaned}.`);
+    }
+  };
+
+  const navigateTo = async (order: RiderOrder) => {
+    try {
+      const target = order.status === 'rider_assigned' ? 'pickup' : 'delivery';
+      if (target === 'delivery' && order.delivery_latitude != null && order.delivery_longitude != null) {
+        await Linking.openURL(
+          `https://www.google.com/maps/dir/?api=1&destination=${order.delivery_latitude},${order.delivery_longitude}&travelmode=driving`
+        );
+      } else {
+        const shop = await supabase.from('shops').select('latitude,longitude,street,district').eq('id', order.shop_id).maybeSingle();
+        if (shop.error) throw shop.error;
+        if (shop.data?.latitude != null && shop.data?.longitude != null) {
+          await Linking.openURL(
+            `https://www.google.com/maps/dir/?api=1&destination=${shop.data.latitude},${shop.data.longitude}&travelmode=driving`
+          );
+        } else {
+          setMessage('The shop has no map coordinates yet. Contact the shop for pickup directions.');
+        }
+      }
+    } catch (error) {
+      setMessage(`Could not open directions: ${readableError(error)}`);
+    }
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.loadingScreen}>
+        <StatusBar barStyle="dark-content" />
+        <ActivityIndicator size="large" color={BRAND} />
+        <Text style={styles.loadingText}>Checking your rider account…</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (!sessionUser) {
+    return (
+      <RiderLogin
+        iconsReady={iconsReady}
+        email={email}
+        password={password}
+        message={message}
+        signingIn={signingIn}
+        setEmail={setEmail}
+        setPassword={setPassword}
+        onSubmit={signIn}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar barStyle="dark-content" />
+
+      {/* Top Bar */}
       <View style={styles.top}>
         <View style={styles.topIdentity}>
-          <View style={styles.logoMark}><Text style={styles.logoLetter}>K</Text></View>
+          <View style={styles.logoMark}>
+            <Text style={styles.logoLetter}>K</Text>
+          </View>
           <View style={styles.topCopy}>
             <Text style={styles.title}>Kora Rider</Text>
-            <Text style={styles.muted}>{active ? 'Online and ready for deliveries' : 'You are offline'}</Text>
+            <View style={styles.statusInline}>
+              <View style={[styles.statusDot, active ? styles.statusDotOnline : styles.statusDotOffline]} />
+              <Text style={styles.muted}>{active ? 'Online for deliveries' : 'Offline'}</Text>
+            </View>
           </View>
         </View>
-        <View style={styles.availability}>
-          <RiderIcon ready={iconsReady} name={active ? 'radio-button-on' : 'radio-button-off'} size={17} color={active ? '#087f68' : '#71807a'} />
-          <Text style={styles.availabilityText}>{changingAvailability ? '...' : active ? 'ONLINE' : 'OFFLINE'}</Text>
-          <Switch disabled={changingAvailability} value={active} onValueChange={toggleAvailability} trackColor={{ false: '#cbd5d2', true: '#1dbb91' }} thumbColor="#ffffff" />
+
+        <View style={styles.topActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${orders.length} delivery notifications`} onPress={() => setOfferDialogId(incomingOffer?.id || orders[0]?.id || null)} style={styles.notificationButton}>
+            <RiderIcon ready={iconsReady} name="notifications-outline" size={22} color={BRAND} />
+            {orders.length > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{orders.length > 9 ? '9+' : orders.length}</Text></View> : null}
+          </Pressable>
+          <View style={styles.availability}>
+          <Text style={[styles.availabilityText, !active && styles.availabilityTextOff]}>
+            {changingAvailability ? '…' : active ? 'ON' : 'OFF'}
+          </Text>
+          <Switch
+            disabled={changingAvailability}
+            value={active}
+            onValueChange={toggleAvailability}
+            trackColor={{ false: '#CBD5E1', true: '#34D399' }}
+            thumbColor="#FFFFFF"
+          />
+          </View>
         </View>
       </View>
-      {message ? <View accessibilityRole="alert" style={styles.notice}><Text style={styles.noticeText}>{message}</Text>{locationSettingsNeeded && Platform.OS === 'web' ? <Text style={styles.noticeAction}>Browser settings</Text> : locationSettingsNeeded ? <Pressable onPress={() => Linking.openSettings().catch(() => setMessage('Open your phone Settings > Apps > Kora Rider > Permissions > Location, then try again.'))}><RiderIcon ready={iconsReady} name="settings-outline" size={22} color="#73540c" /></Pressable> : <Pressable accessibilityLabel="Dismiss message" onPress={() => setMessage('')}><RiderIcon ready={iconsReady} name="close" size={22} color="#73540c" /></Pressable>}</View> : null}
+
+      {/* Notice Banner */}
+      {message ? (
+        <View accessibilityRole="alert" style={styles.notice}>
+          <RiderIcon ready={iconsReady} name="information-circle-outline" size={18} color="#92400E" />
+          <Text style={styles.noticeText}>{message}</Text>
+          {locationSettingsNeeded && Platform.OS === 'web' ? (
+            <Text style={styles.noticeAction}>Site settings</Text>
+          ) : locationSettingsNeeded ? (
+            <Pressable
+              onPress={() =>
+                Linking.openSettings().catch(() =>
+                  setMessage('Open Settings > Apps > Kora Rider > Permissions > Location, then try again.')
+                )
+              }
+            >
+              <RiderIcon ready={iconsReady} name="settings-outline" size={20} color="#92400E" />
+            </Pressable>
+          ) : (
+            <Pressable accessibilityLabel="Dismiss message" onPress={() => setMessage('')}>
+              <RiderIcon ready={iconsReady} name="close" size={20} color="#92400E" />
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+
+      {/* TAB 1: DELIVERIES */}
       {tab === 'deliveries' ? (
-        <>
+        <View style={styles.deliveryScreen}>
           <RiderMap coords={coords} orders={orders} />
           <FlatList
-            style={styles.flexList}
+            style={styles.deliveryListOverlay}
             data={orders}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.list}
-            ListHeaderComponent={<View style={styles.listHeading}><Text style={styles.section}>Your deliveries</Text><Text style={styles.countPill}>{orders.length}</Text></View>}
-            ListEmptyComponent={<View style={styles.emptyCard}><Text style={styles.emptyTitle}>{active ? 'Looking for nearby orders' : 'You are offline'}</Text><Text style={styles.empty}>{active ? 'We will show the next available delivery here.' : 'Go online when you are ready to receive an offer.'}</Text></View>}
-            renderItem={({ item }) => (
-              <View style={styles.card}>
-                <View style={styles.orderHeader}><View><Text style={styles.overline}>{['accepted', 'preparing'].includes(item.status) ? 'NEW DELIVERY' : 'IN PROGRESS'}</Text><Text style={styles.cardTitle}>{item.order_number}</Text></View><View style={styles.feePill}><Text style={styles.fee}>{Number(item.delivery_fee_rwf).toLocaleString()} RWF</Text></View></View>
-                <View style={styles.detailBlock}><Text style={styles.detailLabel}>PICKUP</Text><Text style={styles.detailText}>{item.shop_name}</Text><Text style={styles.detailSub}>{item.shop_phone || 'Shop phone unavailable'}</Text></View>
-                <View style={styles.detailBlock}><Text style={styles.detailLabel}>CUSTOMER</Text><Text style={styles.detailText}>{item.customer_name}</Text><Text style={styles.detailSub}>{item.customer_phone}</Text><Text style={styles.detailSub}>{item.delivery_address}</Text></View>
-                <Text style={styles.itemList}>{item.order_items?.map((v) => `${v.quantity}x ${v.product_name}`).join('  |  ')}</Text>
-                {['accepted', 'preparing'].includes(item.status) ? (
-                  <View style={styles.actionRow}><Pressable onPress={() => orderAction(item, false)} style={styles.secondaryButton}><RiderIcon ready={iconsReady} name="close-circle-outline" size={18} color="#475569" /><Text style={styles.secondaryText}>Decline</Text></Pressable><Pressable onPress={() => orderAction(item, true)} style={styles.primaryButton}><RiderIcon ready={iconsReady} name="checkmark-circle-outline" size={18} color="#fff" /><Text style={styles.primaryText}>Accept delivery</Text></Pressable></View>
-                ) : (
-                  <View style={styles.actionRow}><Pressable onPress={() => navigateTo(item)} style={styles.secondaryButton}><RiderIcon ready={iconsReady} name="navigate-outline" size={17} color="#475569" /><Text style={styles.secondaryText}>{item.status === 'rider_assigned' ? 'Navigate to shop' : 'Navigate to customer'}</Text></Pressable><Pressable onPress={() => advanceOrder(item, item.status === 'rider_assigned' ? 'picked_up' : 'delivered')} style={styles.primaryButton}><RiderIcon ready={iconsReady} name="checkmark-done-outline" size={18} color="#fff" /><Text style={styles.primaryText}>{item.status === 'rider_assigned' ? 'Picked up' : 'Delivered'}</Text></Pressable></View>
-                )}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void refreshData(sessionUser.id, true)}
+                tintColor={BRAND}
+                colors={[BRAND]}
+              />
+            }
+            ListHeaderComponent={
+              <View style={styles.listHeading}>
+                <Text style={styles.section}>Deliveries</Text>
+                <View style={styles.countPill}>
+                  <Text style={styles.countPillText}>{orders.length}</Text>
+                </View>
               </View>
-            )}
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyCard}>
+                <View style={styles.emptyIconWrap}>
+                  <RiderIcon ready={iconsReady} name={active ? 'radio-outline' : 'bicycle-outline'} size={24} color={BRAND} />
+                </View>
+                <Text style={styles.emptyTitle}>{active ? 'Waiting for nearby orders' : 'You are offline'}</Text>
+                <Text style={styles.empty}>
+                  {active
+                    ? 'New delivery offers will appear here automatically. Pull down to refresh.'
+                    : 'Switch Online above when you are ready to accept deliveries.'}
+                </Text>
+              </View>
+            }
+            renderItem={({ item }) => {
+              const isOffer = ['accepted', 'preparing'].includes(item.status);
+              const isBusy = busyOrderId === item.id;
+              const countdown = isOffer ? formatCountdown(item.offer_expires_at, nowMs) : null;
+
+              return (
+                <View style={styles.card}>
+                  <View style={styles.orderHeader}>
+                    <View style={styles.orderMeta}>
+                      <View style={styles.badgeRow}>
+                        <Text style={[styles.overline, isOffer && styles.overlineOffer]}>
+                          {isOffer ? 'NEW OFFER' : item.status === 'picked_up' ? 'OUT FOR DELIVERY' : 'ASSIGNED'}
+                        </Text>
+                        {countdown ? (
+                          <View style={styles.timerPill}>
+                            <RiderIcon ready={iconsReady} name="time-outline" size={12} color={ACCENT} />
+                            <Text style={styles.timerText}>{countdown}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.cardTitle}>{item.order_number}</Text>
+                    </View>
+                    <View style={styles.feePill}>
+                      <Text style={styles.fee}>{Number(item.delivery_fee_rwf).toLocaleString()} RWF</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.stopBox}>
+                    <View style={styles.stopRow}>
+                      <View style={styles.stopCopy}>
+                        <Text style={styles.detailLabel}>PICKUP</Text>
+                        <Text style={styles.detailText}>{item.shop_name}</Text>
+                        <Text style={styles.detailSub}>{item.shop_phone || 'Shop phone unavailable'}</Text>
+                      </View>
+                      {item.shop_phone ? (
+                        <Pressable
+                          accessibilityLabel="Call shop"
+                          onPress={() => void callPhone(item.shop_phone, 'shop')}
+                          style={styles.callButton}
+                        >
+                          <RiderIcon ready={iconsReady} name="call-outline" size={16} color={BRAND} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.stopDivider} />
+
+                    <View style={styles.stopRow}>
+                      <View style={styles.stopCopy}>
+                        <Text style={styles.detailLabel}>DROP-OFF</Text>
+                        <Text style={styles.detailText}>{item.customer_name}</Text>
+                        <Text style={styles.detailSub}>{item.delivery_address}</Text>
+                        <Text style={styles.detailSub}>{item.customer_phone}</Text>
+                      </View>
+                      {item.customer_phone ? (
+                        <Pressable
+                          accessibilityLabel="Call customer"
+                          onPress={() => void callPhone(item.customer_phone, 'customer')}
+                          style={styles.callButton}
+                        >
+                          <RiderIcon ready={iconsReady} name="call-outline" size={16} color={BRAND} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+
+                  {item.order_items?.length ? (
+                    <Text style={styles.itemList}>
+                      {item.order_items.map((v) => `${v.quantity}× ${v.product_name}`).join('  ·  ')}
+                    </Text>
+                  ) : null}
+
+                  {isOffer ? (
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        disabled={isBusy}
+                        onPress={() => void orderAction(item, false)}
+                        style={[styles.secondaryButton, isBusy && styles.buttonDisabled]}
+                      >
+                        <RiderIcon ready={iconsReady} name="close-circle-outline" size={18} color="#475569" />
+                        <Text style={styles.secondaryText}>Decline</Text>
+                      </Pressable>
+                      <Pressable
+                        disabled={isBusy}
+                        onPress={() => void orderAction(item, true)}
+                        style={[styles.primaryButton, styles.flexButton, isBusy && styles.buttonDisabled]}
+                      >
+                        {isBusy ? (
+                          <ActivityIndicator color="#FFFFFF" size="small" />
+                        ) : (
+                          <>
+                            <RiderIcon ready={iconsReady} name="checkmark-circle-outline" size={18} color="#FFFFFF" />
+                            <Text style={styles.primaryText}>Accept</Text>
+                          </>
+                        )}
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View style={styles.actionRow}>
+                      <Pressable onPress={() => void navigateTo(item)} style={styles.secondaryButton}>
+                        <RiderIcon ready={iconsReady} name="navigate-outline" size={17} color="#334155" />
+                        <Text style={styles.secondaryText}>
+                          {item.status === 'rider_assigned' ? 'To shop' : 'To customer'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        disabled={isBusy}
+                        onPress={() => void advanceOrder(item, item.status === 'rider_assigned' ? 'picked_up' : 'delivered')}
+                        style={[styles.primaryButton, styles.flexButton, isBusy && styles.buttonDisabled]}
+                      >
+                        {isBusy ? (
+                          <ActivityIndicator color="#FFFFFF" size="small" />
+                        ) : (
+                          <>
+                            <RiderIcon ready={iconsReady} name="checkmark-done-outline" size={18} color="#FFFFFF" />
+                            <Text style={styles.primaryText}>
+                              {item.status === 'rider_assigned' ? 'Picked up' : 'Delivered'}
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              );
+            }}
           />
-        </>
+        </View>
       ) : null}
+
+      <Modal transparent visible={Boolean(offerDialogId)} animationType="fade" onRequestClose={() => setOfferDialogId(null)}>
+        <Pressable style={styles.offerBackdrop} onPress={() => setOfferDialogId(null)}>
+          {(() => {
+            const offer = orders.find((order) => order.id === offerDialogId);
+            if (!offer) return <View />;
+            const isIncoming = Boolean(offer.offer_expires_at) && ['accepted', 'preparing'].includes(offer.status);
+            const countdown = formatCountdown(offer.offer_expires_at, nowMs);
+            return (
+              <Pressable style={styles.offerDialog} onPress={(event) => event.stopPropagation()}>
+                <View style={styles.offerDialogHeading}>
+                  <View style={styles.offerBell}><RiderIcon ready={iconsReady} name="notifications" size={20} color={BRAND} /></View>
+                  <Pressable accessibilityLabel="Close notification" onPress={() => setOfferDialogId(null)} style={styles.offerClose}>
+                    <RiderIcon ready={iconsReady} name="close" size={20} color={MUTED} />
+                  </Pressable>
+                </View>
+                <Text style={styles.offerDialogEyebrow}>{isIncoming ? 'NEW DELIVERY OFFER' : 'DELIVERY DETAILS'}</Text>
+                <Text style={styles.offerDialogTitle}>{offer.order_number}</Text>
+                {countdown ? <Text style={styles.offerCountdown}>Please respond within {countdown}</Text> : null}
+                <View style={styles.offerFacts}>
+                  <Text style={styles.offerFactLabel}>PICKUP</Text><Text style={styles.offerFactValue}>{offer.shop_name}</Text>
+                  <Text style={styles.offerFactSub}>{offer.shop_phone || 'Shop phone unavailable'}</Text>
+                  <Text style={styles.offerFactLabel}>CUSTOMER</Text><Text style={styles.offerFactValue}>{offer.customer_name}</Text>
+                  <Text style={styles.offerFactSub}>{offer.delivery_address}</Text>
+                  <Text style={styles.offerFactSub}>{offer.customer_phone || 'Customer phone unavailable'}</Text>
+                </View>
+                <Pressable onPress={() => setExpandedOfferItems((value) => !value)} style={styles.offerItemsToggle}>
+                  <Text style={styles.offerItemsToggleText}>{expandedOfferItems ? 'Hide items' : `Show items (${offer.order_items?.length || 0})`}</Text>
+                  <RiderIcon ready={iconsReady} name={expandedOfferItems ? 'chevron-up' : 'chevron-down'} size={18} color={BRAND} />
+                </Pressable>
+                {expandedOfferItems && <View style={styles.offerItemsList}>{offer.order_items?.map((item, index) => <Text key={`${offer.id}-item-${index}`} style={styles.offerFactSub}>{item.quantity} × {item.product_name}</Text>)}</View>}
+                <View style={styles.offerFeeRow}><Text style={styles.offerFeeLabel}>Delivery fee</Text><Text style={styles.offerFeeValue}>{Number(offer.delivery_fee_rwf).toLocaleString()} RWF</Text></View>
+                {isIncoming ? <View style={styles.actionRow}>
+                  <Pressable disabled={busyOrderId === offer.id} onPress={() => void orderAction(offer, false)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Decline</Text></Pressable>
+                  <Pressable disabled={busyOrderId === offer.id} onPress={() => void orderAction(offer, true)} style={[styles.primaryButton, styles.flexButton]}>{busyOrderId === offer.id ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Accept delivery</Text>}</Pressable>
+                </View> : <Pressable onPress={() => setOfferDialogId(null)} style={styles.primaryButton}><Text style={styles.primaryText}>View delivery</Text></Pressable>}
+              </Pressable>
+            );
+          })()}
+        </Pressable>
+      </Modal>
+
+      {/* TAB 2: WALLET */}
       {tab === 'wallet' ? (
-        <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
-          <Text style={styles.section}>Your wallet</Text>
-          <View style={styles.walletCard}><View style={styles.walletTitleRow}><RiderIcon ready={iconsReady} name="wallet-outline" size={17} color="#c3e4dc" /><Text style={styles.walletLabel}>AVAILABLE BALANCE</Text></View><Text style={styles.balance}>{earnings.toLocaleString()} <Text style={styles.currency}>RWF</Text></Text><TextInput style={styles.input} keyboardType="number-pad" placeholder="Withdrawal amount" placeholderTextColor="#889591" value={withdrawAmount} onChangeText={setWithdrawAmount} /><Pressable style={styles.primaryButton} onPress={requestWithdrawal}><RiderIcon ready={iconsReady} name="arrow-up-circle-outline" size={19} color="#fff" /><Text style={styles.primaryText}>Request withdrawal</Text></Pressable></View>
+        <ScrollView
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refreshData(sessionUser.id, true)}
+              tintColor={BRAND}
+              colors={[BRAND]}
+            />
+          }
+        >
+          <Text style={styles.section}>Wallet</Text>
+          <View style={styles.walletCard}>
+            <View style={styles.walletTitleRow}>
+              <RiderIcon ready={iconsReady} name="wallet-outline" size={16} color="#A7F3D0" />
+              <Text style={styles.walletLabel}>AVAILABLE BALANCE</Text>
+            </View>
+            <Text style={styles.balance}>
+              {earnings.toLocaleString()} <Text style={styles.currency}>RWF</Text>
+            </Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="number-pad"
+              placeholder="Amount to withdraw (RWF)"
+              placeholderTextColor="#94A3B8"
+              value={withdrawAmount}
+              onChangeText={setWithdrawAmount}
+              editable={!withdrawing}
+            />
+            <Pressable
+              disabled={withdrawing || !withdrawAmount.trim()}
+              style={[styles.primaryButton, styles.walletButton, (withdrawing || !withdrawAmount.trim()) && styles.buttonDisabled]}
+              onPress={() => void requestWithdrawal()}
+            >
+              {withdrawing ? (
+                <ActivityIndicator color={BRAND_DARK} size="small" />
+              ) : (
+                <>
+                  <RiderIcon ready={iconsReady} name="arrow-up-circle-outline" size={19} color={BRAND_DARK} />
+                  <Text style={[styles.primaryText, { color: BRAND_DARK }]}>Request withdrawal</Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+
           <Text style={styles.section}>Withdrawal history</Text>
-          {withdrawals.length ? withdrawals.map((row) => <View key={row.id} style={styles.historyCard}><View style={styles.orderHeader}><Text style={styles.cardTitle}>{Number(row.amount_rwf).toLocaleString()} RWF</Text><Text style={[styles.statusPill, row.status === 'approved' ? styles.statusApproved : row.status === 'rejected' ? styles.statusRejected : styles.statusPending]}>{row.status}</Text></View><Text style={styles.detailSub}>{new Date(row.requested_at).toLocaleString()}</Text>{row.admin_note ? <Text style={styles.detailSub}>Admin: {row.admin_note}</Text> : null}{row.transaction_reference ? <Text style={styles.detailSub}>Reference: {row.transaction_reference}</Text> : null}</View>) : <Text style={styles.empty}>No withdrawal requests yet.</Text>}
+          {withdrawals.length ? (
+            withdrawals.map((row) => (
+              <View key={row.id} style={styles.historyCard}>
+                <View style={styles.orderHeader}>
+                  <Text style={styles.cardTitle}>{Number(row.amount_rwf).toLocaleString()} RWF</Text>
+                  <Text
+                    style={[
+                      styles.statusPill,
+                      row.status === 'approved'
+                        ? styles.statusApproved
+                        : row.status === 'rejected'
+                          ? styles.statusRejected
+                          : styles.statusPending,
+                    ]}
+                  >
+                    {row.status}
+                  </Text>
+                </View>
+                <Text style={styles.detailSub}>{new Date(row.requested_at).toLocaleString()}</Text>
+                {row.admin_note ? <Text style={styles.detailSub}>Note: {row.admin_note}</Text> : null}
+                {row.transaction_reference ? <Text style={styles.detailSub}>Ref: {row.transaction_reference}</Text> : null}
+              </View>
+            ))
+          ) : (
+            <View style={styles.emptyCard}>
+              <Text style={styles.empty}>No withdrawal requests yet.</Text>
+            </View>
+          )}
+
           <Text style={styles.section}>Earnings history</Text>
-          {ledger.length ? ledger.map((row) => <View key={row.id} style={styles.historyCard}><Text style={styles.cardTitle}>{row.direction === 'credit' ? '+' : '-'}{Number(row.amount_rwf).toLocaleString()} RWF</Text><Text style={styles.detailSub}>{row.description}</Text><Text style={styles.detailSub}>{new Date(row.created_at).toLocaleString()}</Text></View>) : <Text style={styles.empty}>Completed delivery earnings will appear here.</Text>}
+          {ledger.length ? (
+            ledger.map((row) => (
+              <View key={row.id} style={styles.historyCard}>
+                <Text style={[styles.cardTitle, row.direction === 'credit' ? styles.creditText : styles.debitText]}>
+                  {row.direction === 'credit' ? '+' : '-'}{Number(row.amount_rwf).toLocaleString()} RWF
+                </Text>
+                <Text style={styles.detailSub}>{row.description}</Text>
+                <Text style={styles.detailSub}>{new Date(row.created_at).toLocaleString()}</Text>
+              </View>
+            ))
+          ) : (
+            <View style={styles.emptyCard}>
+              <Text style={styles.empty}>Completed delivery earnings will appear here.</Text>
+            </View>
+          )}
         </ScrollView>
       ) : null}
+
+      {/* TAB 3: PROFILE */}
       {tab === 'profile' ? (
-        <ScrollView contentContainerStyle={styles.profileContent}><View style={styles.profileCard}><View style={styles.profileAvatar}><Text style={styles.profileInitial}>{(sessionUser.email || 'R').charAt(0).toUpperCase()}</Text></View><Text style={styles.profileTitle}>Rider profile</Text><Text style={styles.profileEmail}>{sessionUser.email}</Text><View style={styles.statsRow}><View style={styles.stat}><Text style={styles.statValue}>{completedCount}</Text><Text style={styles.statLabel}>DELIVERIES</Text></View><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{rating === null ? '-' : rating.toFixed(1)}</Text><Text style={styles.statLabel}>RATING</Text></View></View></View><Pressable style={styles.signOutButton} onPress={() => supabase.auth.signOut()}><RiderIcon ready={iconsReady} name="log-out-outline" size={19} color="#a4362c" /><Text style={styles.signOutText}>Sign out</Text></Pressable></ScrollView>
+        <ScrollView
+          contentContainerStyle={styles.profileContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refreshData(sessionUser.id, true)}
+              tintColor={BRAND}
+              colors={[BRAND]}
+            />
+          }
+        >
+          <View style={styles.profileCard}>
+            <View style={styles.profileAvatar}>
+              <Text style={styles.profileInitial}>{(sessionUser.email || 'R').charAt(0).toUpperCase()}</Text>
+            </View>
+            <Text style={styles.profileTitle}>Approved Rider</Text>
+            <Text style={styles.profileEmail}>{sessionUser.email}</Text>
+            <View style={styles.statsRow}>
+              <View style={styles.stat}>
+                <Text style={styles.statValue}>{completedCount}</Text>
+                <Text style={styles.statLabel}>DELIVERIES</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.stat}>
+                <Text style={styles.statValue}>{rating === null ? '—' : rating.toFixed(1)}</Text>
+                <Text style={styles.statLabel}>RATING</Text>
+              </View>
+            </View>
+          </View>
+
+          <Pressable style={styles.signOutButton} onPress={confirmSignOut}>
+            <RiderIcon ready={iconsReady} name="log-out-outline" size={18} color="#BE123C" />
+            <Text style={styles.signOutText}>Sign out</Text>
+          </Pressable>
+        </ScrollView>
       ) : null}
-      <View style={styles.nav}>{(['deliveries', 'wallet', 'profile'] as const).map((item) => <Pressable accessibilityRole="button" accessibilityState={{ selected: tab === item }} key={item} onPress={() => setTab(item)} style={styles.navItem}><RiderIcon ready={iconsReady} name={item === 'deliveries' ? 'bicycle-outline' : item === 'wallet' ? 'wallet-outline' : 'person-circle-outline'} size={22} color={tab === item ? '#087f68' : '#84918d'} /><Text style={[styles.navText, tab === item && styles.navActive]}>{item === 'deliveries' ? 'Deliveries' : item[0].toUpperCase() + item.slice(1)}</Text></Pressable>)}</View>
+
+      {/* Bottom Tab Navigation */}
+      <View style={styles.nav}>
+        {(['deliveries', 'wallet', 'profile'] as const).map((item) => {
+          const isActive = tab === item;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
+              key={item}
+              onPress={() => setTab(item)}
+              style={styles.navItem}
+            >
+              <View style={[styles.navIndicator, isActive && styles.navIndicatorActive]} />
+              <RiderIcon
+                ready={iconsReady}
+                name={
+                  item === 'deliveries'
+                    ? isActive ? 'bicycle' : 'bicycle-outline'
+                    : item === 'wallet'
+                      ? isActive ? 'wallet' : 'wallet-outline'
+                      : isActive ? 'person-circle' : 'person-circle-outline'
+                }
+                size={22}
+                color={isActive ? BRAND : '#94A3B8'}
+              />
+              <Text style={[styles.navText, isActive && styles.navActive]}>
+                {item === 'deliveries' ? 'Deliveries' : item[0].toUpperCase() + item.slice(1)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </SafeAreaView>
   );
 }
 
 interface RiderLoginProps {
+  iconsReady: boolean;
   email: string;
   password: string;
   message: string;
@@ -375,24 +1071,80 @@ interface RiderLoginProps {
   onSubmit: () => void;
 }
 
-function RiderLogin({ email, password, message, signingIn, setEmail, setPassword, onSubmit }: RiderLoginProps) {
+function RiderLogin({ iconsReady, email, password, message, signingIn, setEmail, setPassword, onSubmit }: RiderLoginProps) {
+  const [showPassword, setShowPassword] = useState(false);
+
   return (
     <SafeAreaView style={styles.authRoot}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.authScroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.authHero}><View style={styles.authLogo}><Text style={styles.authLogoText}>K</Text></View><Text style={styles.authBrand}>Kora Rider</Text><Text style={styles.authTagline}>Every delivery, made simpler.</Text><View style={styles.heroAccent} /></View>
+          <View style={styles.authHero}>
+            <View style={styles.authLogo}>
+              <Text style={styles.authLogoText}>K</Text>
+            </View>
+            <Text style={styles.authBrand}>Kora Rider</Text>
+            <Text style={styles.authTagline}>Accept nearby orders and track earnings.</Text>
+          </View>
+
           <View style={styles.loginCard}>
-            <Text style={styles.loginTitle}>Welcome back</Text>
-            <Text style={styles.loginCopy}>Sign in with the email approved for your rider account.</Text>
-            {message ? <View style={styles.errorBox}><Text style={styles.errorText}>{message}</Text></View> : null}
+            <Text style={styles.loginTitle}>Sign in</Text>
+            <Text style={styles.loginCopy}>Use the email approved for your rider account.</Text>
+            {message ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{message}</Text>
+              </View>
+            ) : null}
+
             <Text style={styles.fieldLabel}>EMAIL ADDRESS</Text>
-            <TextInput style={styles.input} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" textContentType="emailAddress" placeholder="you@example.com" placeholderTextColor="#889591" value={email} onChangeText={setEmail} returnKeyType="next" editable={!signingIn} />
+            <TextInput
+              style={styles.input}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              autoComplete="email"
+              textContentType="emailAddress"
+              placeholder="you@example.com"
+              placeholderTextColor="#94A3B8"
+              value={email}
+              onChangeText={setEmail}
+              returnKeyType="next"
+              editable={!signingIn}
+            />
+
             <Text style={styles.fieldLabel}>PASSWORD</Text>
-            <TextInput style={styles.input} secureTextEntry autoComplete="current-password" textContentType="password" placeholder="Enter your password" placeholderTextColor="#889591" value={password} onChangeText={setPassword} onSubmitEditing={onSubmit} returnKeyType="go" editable={!signingIn} />
-            <Pressable accessibilityRole="button" disabled={signingIn || !email.trim() || !password} style={[styles.primaryButton, styles.loginButton, (signingIn || !email.trim() || !password) && styles.buttonDisabled]} onPress={onSubmit}>
-              {signingIn ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Sign in</Text>}
+            <View style={styles.passwordWrap}>
+              <TextInput
+                style={styles.passwordInput}
+                secureTextEntry={!showPassword}
+                autoComplete="current-password"
+                textContentType="password"
+                placeholder="Enter your password"
+                placeholderTextColor="#94A3B8"
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={onSubmit}
+                returnKeyType="go"
+                editable={!signingIn}
+              />
+              <Pressable
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                onPress={() => setShowPassword((prev) => !prev)}
+                style={styles.eyeButton}
+              >
+                <RiderIcon ready={iconsReady} name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={signingIn || !email.trim() || !password}
+              style={[styles.primaryButton, styles.loginButton, (signingIn || !email.trim() || !password) && styles.buttonDisabled]}
+              onPress={onSubmit}
+            >
+              {signingIn ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Sign in</Text>}
             </Pressable>
+
             <Text style={styles.approvalHint}>Rider access is enabled after marketplace admin approval.</Text>
           </View>
         </ScrollView>
@@ -403,97 +1155,153 @@ function RiderLogin({ email, password, message, signingIn, setEmail, setPassword
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  root: { flex: 1, backgroundColor: '#f4f7f6' },
-  loadingScreen: { flex: 1, backgroundColor: '#f4f7f6', alignItems: 'center', justifyContent: 'center', gap: 12 },
-  loadingText: { color: '#63716d', fontSize: 14 },
-  authRoot: { flex: 1, backgroundColor: '#075746' },
-  authScroll: { flexGrow: 1, justifyContent: 'center', paddingBottom: 24 },
-  authHero: { minHeight: 255, paddingHorizontal: 28, paddingTop: 44, paddingBottom: 68, backgroundColor: '#075746', justifyContent: 'center', overflow: 'hidden' },
-  authLogo: { width: 54, height: 54, borderRadius: 18, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
-  authLogoText: { color: '#087f68', fontSize: 30, fontWeight: '900' },
-  authBrand: { color: '#ffffff', fontSize: 34, fontWeight: '900', letterSpacing: -0.7 },
-  authTagline: { color: '#c3e4dc', marginTop: 7, fontSize: 15 },
-  heroAccent: { position: 'absolute', right: -48, bottom: -98, width: 230, height: 230, borderRadius: 120, borderWidth: 32, borderColor: 'rgba(255,255,255,0.07)' },
-  loginCard: { backgroundColor: '#f4f7f6', marginTop: -28, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 28, paddingBottom: 32, minHeight: 390, gap: 12 },
-  loginTitle: { color: '#142620', fontSize: 25, fontWeight: '800' },
-  loginCopy: { color: '#687570', fontSize: 14, lineHeight: 20, marginBottom: 8 },
-  fieldLabel: { color: '#53615c', fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginTop: 4 },
-  input: { minHeight: 52, backgroundColor: '#ffffff', borderColor: '#dce5e1', borderWidth: 1, borderRadius: 14, paddingHorizontal: 15, paddingVertical: 13, color: '#15221f', fontSize: 16 },
-  primaryButton: { minHeight: 50, backgroundColor: '#087f68', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  root: { flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0, backgroundColor: BG },
+  loadingScreen: { flex: 1, backgroundColor: BG, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  loadingText: { color: MUTED, fontSize: 14, fontWeight: '500' },
+
+  authRoot: { flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0, backgroundColor: BG },
+  authScroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 24 },
+  authHero: { paddingHorizontal: 22, paddingTop: 34, paddingBottom: 48, borderTopLeftRadius: 26, borderTopRightRadius: 26, backgroundColor: BRAND_DARK },
+  authLogo: { width: 58, height: 58, borderRadius: 18, backgroundColor: BRAND, alignItems: 'center', justifyContent: 'center', marginBottom: 16, borderWidth: 1, borderColor: '#62C89E' },
+  authLogoText: { color: '#FFFFFF', fontSize: 24, fontWeight: '800' },
+  authBrand: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', letterSpacing: -0.5 },
+  authTagline: { color: '#A7F3D0', marginTop: 6, fontSize: 14 },
+  loginCard: { backgroundColor: '#FFFFFF', marginTop: -24, borderRadius: 24, paddingHorizontal: 22, paddingTop: 26, paddingBottom: 26, borderWidth: 1, borderColor: '#E5EEE9', shadowColor: '#0A2E23', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 5, gap: 10 },
+  loginTitle: { color: INK, fontSize: 22, fontWeight: '700' },
+  loginCopy: { color: MUTED, fontSize: 14, lineHeight: 20, marginBottom: 6 },
+  fieldLabel: { color: '#475569', fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginTop: 4 },
+  input: { minHeight: 52, backgroundColor: '#F8FAF9', borderColor: '#DCE8E1', borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, color: INK, fontSize: 15 },
+  passwordWrap: { minHeight: 52, flexDirection: 'row', alignItems: 'center', backgroundColor: '#F8FAF9', borderColor: '#DCE8E1', borderWidth: 1, borderRadius: 14, paddingLeft: 14, paddingRight: 6 },
+  passwordInput: { flex: 1, paddingVertical: 12, color: INK, fontSize: 15 },
+  eyeButton: { padding: 8 },
+  primaryButton: { minHeight: 48, backgroundColor: BRAND, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  flexButton: { flex: 1 },
   loginButton: { marginTop: 8 },
+  walletButton: { backgroundColor: '#FFFFFF' },
   buttonDisabled: { opacity: 0.55 },
-  primaryText: { color: '#ffffff', fontWeight: '800', fontSize: 15 },
-  approvalHint: { color: '#74807c', textAlign: 'center', fontSize: 12, lineHeight: 18, marginTop: 4 },
-  errorBox: { padding: 12, borderRadius: 12, backgroundColor: '#fff0ee', borderWidth: 1, borderColor: '#f4c9c4' },
-  errorText: { color: '#9d3027', fontSize: 13, lineHeight: 19 },
-  top: { minHeight: 74, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#ffffff', borderBottomColor: '#e8eeeb', borderBottomWidth: 1 },
-  topIdentity: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 },
-  logoMark: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e3f4ef' },
-  logoLetter: { color: '#087f68', fontSize: 24, fontWeight: '900' },
+  primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  approvalHint: { color: MUTED, textAlign: 'center', fontSize: 12, lineHeight: 18, marginTop: 6 },
+  errorBox: { padding: 12, borderRadius: 10, backgroundColor: '#FFF1F2', borderWidth: 1, borderColor: '#FECDD3' },
+  errorText: { color: '#BE123C', fontSize: 13, lineHeight: 18 },
+
+  top: { minHeight: 74, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#FFFFFFE8', borderBottomColor: '#FFFFFF80', borderBottomWidth: 1 },
+  topIdentity: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 11 },
+  logoMark: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: BRAND },
+  logoLetter: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
   topCopy: { gap: 2 },
-  title: { color: '#162522', fontSize: 17, fontWeight: '800' },
-  muted: { color: '#71807a', fontSize: 12 },
-  availability: { flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 88, justifyContent: 'flex-end' },
-  availabilityText: { color: '#087f68', fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
-  notice: { marginHorizontal: 12, marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#fff5d9', flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  noticeText: { color: '#73540c', fontSize: 13, flex: 1, lineHeight: 18 },
-  noticeAction: { color: '#73540c', fontSize: 11, fontWeight: '800', alignSelf: 'center' },
-  dismiss: { color: '#73540c', fontSize: 20, lineHeight: 20 },
-  flexList: { flex: 1 },
+  title: { color: INK, fontSize: 16, fontWeight: '700' },
+  statusInline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusDotOnline: { backgroundColor: '#10B981' },
+  statusDotOffline: { backgroundColor: '#94A3B8' },
+  muted: { color: MUTED, fontSize: 12 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  notificationButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: BRAND_SOFT },
+  notificationBadge: { position: 'absolute', right: -2, top: -2, minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: ACCENT, paddingHorizontal: 4 },
+  notificationBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  availability: { minHeight: 48, paddingLeft: 10, paddingRight: 4, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 16, backgroundColor: '#FFFFFFCC', borderColor: '#DCE8E1', borderWidth: 1 },
+  availabilityText: { color: BRAND, fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
+  availabilityTextOff: { color: MUTED },
+
+  notice: { marginHorizontal: 12, marginTop: 8, padding: 11, borderRadius: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', flexDirection: 'row', alignItems: 'center', gap: 8 },
+  noticeText: { color: '#92400E', fontSize: 12, flex: 1, lineHeight: 17 },
+  noticeAction: { color: '#92400E', fontSize: 11, fontWeight: '700' },
+
+  deliveryScreen: { flex: 1, backgroundColor: '#E7F0EC' },
+  deliveryListOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '50%', backgroundColor: 'transparent' },
   list: { padding: 14, gap: 12, paddingBottom: 104 },
-  listHeading: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 2 },
-  section: { fontSize: 19, fontWeight: '800', color: '#162522', marginVertical: 2 },
-  countPill: { color: '#087f68', backgroundColor: '#e3f4ef', borderRadius: 20, paddingHorizontal: 9, paddingVertical: 3, fontSize: 12, fontWeight: '800' },
-  emptyCard: { backgroundColor: '#ffffff', borderRadius: 18, padding: 22, alignItems: 'center', gap: 7, borderWidth: 1, borderColor: '#e8eeeb' },
-  emptyTitle: { color: '#1c3029', fontSize: 16, fontWeight: '800' },
-  empty: { color: '#71807a', textAlign: 'center', paddingVertical: 8, fontSize: 13, lineHeight: 19 },
-  card: { backgroundColor: '#ffffff', borderRadius: 18, padding: 15, gap: 13, borderColor: '#e5ece8', borderWidth: 1, shadowColor: '#1d4035', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
+  listHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
+  section: { fontSize: 17, fontWeight: '700', color: INK, marginVertical: 2 },
+  countPill: { backgroundColor: BRAND_SOFT, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2 },
+  countPillText: { color: BRAND, fontSize: 12, fontWeight: '700' },
+
+  emptyCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 24, alignItems: 'center', gap: 8, borderWidth: 1, borderColor: BORDER },
+  emptyIconWrap: { width: 46, height: 46, borderRadius: 12, backgroundColor: BRAND_SOFT, alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { color: INK, fontSize: 15, fontWeight: '700' },
+  empty: { color: MUTED, textAlign: 'center', fontSize: 13, lineHeight: 19 },
+
+  offerBackdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: '#071A13B8' },
+  offerDialog: { maxHeight: '92%', backgroundColor: '#FFFFFF', borderRadius: 24, padding: 20, gap: 10, borderWidth: 1, borderColor: '#DCE8E1', elevation: 12 },
+  offerDialogHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  offerBell: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: BRAND_SOFT },
+  offerClose: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#F1F5F3' },
+  offerDialogEyebrow: { marginTop: 4, color: BRAND, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  offerDialogTitle: { color: INK, fontSize: 22, fontWeight: '800' },
+  offerCountdown: { color: '#B45309', fontSize: 13, fontWeight: '700' },
+  offerFacts: { padding: 13, gap: 3, borderRadius: 14, backgroundColor: '#F8FAF9', borderWidth: 1, borderColor: '#E7EEEA' },
+  offerFactLabel: { marginTop: 5, color: '#789086', fontSize: 9, fontWeight: '800', letterSpacing: 0.8 },
+  offerFactValue: { color: INK, fontSize: 14, fontWeight: '700' },
+  offerFactSub: { color: MUTED, fontSize: 12, lineHeight: 17 },
+  offerItemsToggle: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, borderRadius: 11, backgroundColor: BRAND_SOFT },
+  offerItemsToggleText: { color: BRAND, fontSize: 13, fontWeight: '700' },
+  offerItemsList: { gap: 3, paddingHorizontal: 12, paddingVertical: 6 },
+  offerFeeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, borderTopWidth: 1, borderTopColor: BORDER },
+  offerFeeLabel: { color: MUTED, fontSize: 13, fontWeight: '600' },
+  offerFeeValue: { color: BRAND, fontSize: 17, fontWeight: '800' },
+
+  card: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 15, gap: 12, borderColor: BORDER, borderWidth: 1 },
   orderHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  overline: { color: '#087f68', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  cardTitle: { fontWeight: '800', fontSize: 16, color: '#162522', marginTop: 2 },
-  feePill: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, backgroundColor: '#e7f6f1' },
-  fee: { fontWeight: '800', color: '#087f68', fontSize: 13 },
-  detailBlock: { gap: 3 },
-  detailLabel: { color: '#87938f', fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
-  detailText: { color: '#263832', fontSize: 14, fontWeight: '700' },
-  detailSub: { color: '#71807a', fontSize: 12, lineHeight: 18 },
-  itemList: { color: '#56645f', fontSize: 12, lineHeight: 18, paddingTop: 2 },
-  actionRow: { flexDirection: 'row', gap: 9, marginTop: 1 },
-  secondaryButton: { minHeight: 48, flex: 1, borderColor: '#cbd8d2', borderWidth: 1, borderRadius: 13, padding: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  secondaryText: { color: '#3e514a', fontWeight: '700', fontSize: 14 },
-  walletCard: { backgroundColor: '#075746', borderRadius: 20, padding: 20, gap: 13, marginBottom: 5 },
-  walletTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  walletLabel: { color: '#bfe3d8', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  balance: { fontSize: 31, fontWeight: '900', color: '#ffffff', marginBottom: 3 },
-  currency: { fontSize: 15, color: '#c5e6dd', fontWeight: '700' },
-  historyCard: { backgroundColor: '#ffffff', borderRadius: 15, padding: 14, gap: 5, borderWidth: 1, borderColor: '#e7eeea' },
-  statusPill: { overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 20, fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
-  statusApproved: { backgroundColor: '#e3f5ed', color: '#08724f' },
-  statusRejected: { backgroundColor: '#fff0ee', color: '#9d3027' },
-  statusPending: { backgroundColor: '#fff5d9', color: '#73540c' },
-  profileContent: { padding: 16, gap: 14 },
-  profileCard: { alignItems: 'center', backgroundColor: '#ffffff', borderRadius: 20, padding: 22, borderWidth: 1, borderColor: '#e7eeea' },
-  profileAvatar: { width: 68, height: 68, borderRadius: 24, backgroundColor: '#e3f4ef', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  profileInitial: { color: '#087f68', fontSize: 30, fontWeight: '900' },
-  profileTitle: { color: '#162522', fontSize: 19, fontWeight: '800' },
-  profileEmail: { color: '#71807a', fontSize: 13, marginTop: 5 },
-  statsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 22, width: '100%', justifyContent: 'space-evenly' },
-  stat: { alignItems: 'center', gap: 5, minWidth: 100 },
-  statValue: { fontSize: 22, color: '#087f68', fontWeight: '900' },
-  statLabel: { color: '#87938f', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
-  statDivider: { width: 1, height: 38, backgroundColor: '#e5ece8' },
-  signOutButton: { minHeight: 50, borderColor: '#e8b9b5', borderWidth: 1, borderRadius: 14, backgroundColor: '#ffffff', flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  signOutText: { color: '#a4362c', fontSize: 14, fontWeight: '800' },
-  nav: { position: 'absolute', bottom: 0, left: 0, right: 0, minHeight: 68, backgroundColor: '#ffffff', borderTopColor: '#e5ece8', borderTopWidth: 1, paddingHorizontal: 14, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 8 : 15, flexDirection: 'row', justifyContent: 'space-around' },
-  navItem: { minWidth: 86, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  navIndicator: { width: 18, height: 3, borderRadius: 2, backgroundColor: 'transparent' },
-  navIndicatorActive: { backgroundColor: '#087f68' },
-  navText: { color: '#85918c', fontSize: 11, fontWeight: '600' },
-  navActive: { color: '#087f68', fontWeight: '800' },
-  crashRoot: { flex: 1, padding: 24, justifyContent: 'center', backgroundColor: '#f4f7f6' },
-  crashCard: { backgroundColor: '#ffffff', borderRadius: 18, padding: 20, gap: 12, borderWidth: 1, borderColor: '#f0d4d0' },
-  crashTitle: { color: '#9d3027', fontSize: 19, fontWeight: '800' },
-  crashText: { color: '#53615c', fontSize: 14, lineHeight: 20 }
+  orderMeta: { flex: 1, gap: 2 },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  overline: { color: BRAND, fontSize: 10, fontWeight: '700', letterSpacing: 0.7 },
+  overlineOffer: { color: ACCENT },
+  timerPill: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFF7ED', borderColor: '#FED7AA', borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  timerText: { color: ACCENT, fontSize: 10, fontWeight: '700' },
+  cardTitle: { fontWeight: '700', fontSize: 15, color: INK },
+  feePill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: BRAND_SOFT },
+  fee: { fontWeight: '700', color: BRAND, fontSize: 13 },
+
+  stopBox: { backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1, borderColor: BORDER, padding: 12, gap: 10 },
+  stopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  stopCopy: { flex: 1, gap: 2 },
+  stopDivider: { height: 1, backgroundColor: BORDER },
+  callButton: { width: 36, height: 36, borderRadius: 10, backgroundColor: BRAND_SOFT, borderWidth: 1, borderColor: '#BBF7D0', alignItems: 'center', justifyContent: 'center' },
+  detailLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
+  detailText: { color: INK, fontSize: 14, fontWeight: '600' },
+  detailSub: { color: MUTED, fontSize: 12, lineHeight: 17 },
+  itemList: { color: '#475569', fontSize: 12, lineHeight: 18 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  secondaryButton: { minHeight: 46, flex: 1, borderColor: BORDER, borderWidth: 1, backgroundColor: '#FFFFFF', borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  secondaryText: { color: '#334155', fontWeight: '600', fontSize: 14 },
+
+  walletCard: { backgroundColor: BRAND_DARK, borderRadius: 16, padding: 18, gap: 12, marginBottom: 4 },
+  walletTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  walletLabel: { color: '#A7F3D0', fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  balance: { fontSize: 30, fontWeight: '800', color: '#FFFFFF' },
+  currency: { fontSize: 14, color: '#A7F3D0', fontWeight: '600' },
+  historyCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, gap: 4, borderWidth: 1, borderColor: BORDER },
+  creditText: { color: BRAND },
+  debitText: { color: '#BE123C' },
+  statusPill: { overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  statusApproved: { backgroundColor: '#ECFDF5', color: BRAND },
+  statusRejected: { backgroundColor: '#FFF1F2', color: '#BE123C' },
+  statusPending: { backgroundColor: '#FFFBEB', color: '#92400E' },
+
+  profileContent: { padding: 16, gap: 14, paddingBottom: 104 },
+  profileCard: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 24, borderWidth: 1, borderColor: BORDER },
+  profileAvatar: { width: 64, height: 64, borderRadius: 18, backgroundColor: BRAND_SOFT, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  profileInitial: { color: BRAND, fontSize: 26, fontWeight: '800' },
+  profileTitle: { color: INK, fontSize: 18, fontWeight: '700' },
+  profileEmail: { color: MUTED, fontSize: 13, marginTop: 4 },
+  statsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 20, width: '100%', justifyContent: 'space-evenly' },
+  stat: { alignItems: 'center', gap: 4, minWidth: 100 },
+  statValue: { fontSize: 22, color: BRAND, fontWeight: '800' },
+  statLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
+  statDivider: { width: 1, height: 34, backgroundColor: BORDER },
+  signOutButton: { minHeight: 48, borderColor: '#FECDD3', borderWidth: 1, borderRadius: 12, backgroundColor: '#FFFFFF', flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  signOutText: { color: '#BE123C', fontSize: 14, fontWeight: '600' },
+
+  nav: { position: 'absolute', bottom: 0, left: 0, right: 0, minHeight: 68, backgroundColor: '#FFFFFF', borderTopColor: BORDER, borderTopWidth: 1, paddingHorizontal: 14, paddingTop: 6, paddingBottom: Platform.OS === 'android' ? 8 : 16, flexDirection: 'row', justifyContent: 'space-around' },
+  navItem: { minWidth: 86, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  navIndicator: { width: 22, height: 3, borderRadius: 2, backgroundColor: 'transparent', marginBottom: 2 },
+  navIndicatorActive: { backgroundColor: BRAND },
+  navText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
+  navActive: { color: BRAND, fontWeight: '700' },
+
+  crashRoot: { flex: 1, padding: 24, justifyContent: 'center', backgroundColor: BG },
+  crashCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, gap: 12, borderWidth: 1, borderColor: '#FECDD3' },
+  crashTitle: { color: '#BE123C', fontSize: 18, fontWeight: '700' },
+  crashText: { color: '#475569', fontSize: 14, lineHeight: 20 },
 });
 
 class RiderErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -509,7 +1317,18 @@ class RiderErrorBoundary extends Component<{ children: ReactNode }, { error: str
 
   render() {
     if (this.state.error) {
-      return <SafeAreaView style={styles.crashRoot}><StatusBar barStyle="dark-content" /><View style={styles.crashCard}><Text style={styles.crashTitle}>The app could not open this screen</Text><Text style={styles.crashText}>{this.state.error}</Text><Text style={styles.crashText}>Close Expo Go, then reopen the rider app. If this keeps happening, send this error text to support.</Text></View></SafeAreaView>;
+      return (
+        <SafeAreaView style={styles.crashRoot}>
+          <StatusBar barStyle="dark-content" />
+          <View style={styles.crashCard}>
+            <Text style={styles.crashTitle}>The app could not open this screen</Text>
+            <Text style={styles.crashText}>{this.state.error}</Text>
+            <Text style={styles.crashText}>
+              Close Expo Go, then reopen the rider app. If this keeps happening, send this error text to support.
+            </Text>
+          </View>
+        </SafeAreaView>
+      );
     }
     return this.props.children;
   }

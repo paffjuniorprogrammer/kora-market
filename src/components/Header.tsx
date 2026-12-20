@@ -16,7 +16,6 @@ import {
   User as UserIcon,
   LogOut,
   ShieldCheck,
-  Check,
   ChevronRight,
   CircleHelp
 } from 'lucide-react';
@@ -27,8 +26,9 @@ export const Header: React.FC = () => {
     setCurrentPage, 
     cartTotalCount, 
     setIsCartOpen,
-    selectedLocation,
-    setSelectedLocation,
+    visitorCoordinates,
+    visitorLocationStatus,
+    requestVisitorLocation,
     globalSearch,
     setGlobalSearch,
     currentUser,
@@ -38,18 +38,14 @@ export const Header: React.FC = () => {
     openRiderApplicationModal
   } = useMarketplace();
 
-  const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
-  const locations = [
-    'Musanze, Rwanda',
-    'Kigali (Kimironko)',
-    'Kigali (Nyarugenge)',
-    'Kigali (Remera)',
-    'Rubavu, Rwanda',
-    'Huye, Rwanda'
-  ];
+  const locationLabel = visitorCoordinates
+    ? 'Shops near you'
+    : visitorLocationStatus === 'loading'
+      ? 'Finding nearby shops…'
+      : 'Find shops near me';
 
   const handleNav = (page: any) => {
     setCurrentPage(page);
@@ -64,72 +60,40 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 shadow-sm backdrop-blur-xl">
-      {/* Main Top Header matching KORA MARKET Branding */}
+    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+      {/* Main Top Header */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3">
         <div className="flex items-center justify-between gap-2.5 sm:gap-6">
           
           {/* Logo */}
           <button 
             onClick={() => handleNav('home')}
-            className="flex items-center space-x-2 text-left group cursor-pointer shrink-0"
+            className="flex items-center gap-2.5 text-left group cursor-pointer shrink-0"
           >
-            <div className="relative flex items-center">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-[#00A896] to-[#028090] flex items-center justify-center text-white shadow-sm shadow-[#00A896]/20 group-hover:scale-105 transition-transform">
-                <ShoppingBag className="w-5 h-5 text-white" />
-              </div>
-              <div className="absolute -left-1.5 top-2 flex flex-col space-y-1">
-                <span className="w-1.5 h-0.5 bg-[#00A896] rounded-full"></span>
-                <span className="w-2.5 h-0.5 bg-[#028090] rounded-full"></span>
-                <span className="w-1.5 h-0.5 bg-[#00A896] rounded-full"></span>
-              </div>
+            <div className="w-9 h-9 rounded-xl bg-[#056B4E] flex items-center justify-center text-white shadow-xs transition-colors group-hover:bg-[#03523B]">
+              <ShoppingBag className="w-4 h-4 text-white" />
             </div>
 
             <div className="leading-none">
-              <div className="text-lg sm:text-2xl font-black tracking-tight text-[#008B7A] flex items-center">
-                <span>KORA</span>
+              <div className="text-base sm:text-lg font-bold tracking-tight text-[#056B4E]">
+                KORA
               </div>
-              <div className="text-[10px] sm:text-xs font-extrabold tracking-wider text-[#0F172A] -mt-0.5">
+              <div className="text-[10px] font-semibold tracking-[0.14em] text-slate-700 mt-0.5">
                 MARKET
               </div>
             </div>
           </button>
 
-          {/* Location Selector (e.g. Musanze, Rwanda) */}
-          <div className="relative hidden md:block shrink-0">
+          {/* Permission-based nearby shops */}
+          <div className="hidden md:block shrink-0">
             <button
-              onClick={() => setLocationDropdownOpen(!locationDropdownOpen)}
-              className="flex items-center space-x-1.5 px-3 py-2 bg-gray-50 hover:bg-gray-100 border border-gray-200/80 rounded-full text-xs font-semibold text-gray-800 transition-colors cursor-pointer"
+              onClick={requestVisitorLocation}
+              disabled={visitorLocationStatus === 'loading'}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-[#056B4E]/30 rounded-xl text-xs font-semibold text-slate-700 hover:text-[#056B4E] transition-colors cursor-pointer"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#00A896]" />
-              <span>{selectedLocation}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+              <MapPin className="w-3.5 h-3.5 text-[#056B4E]" />
+              <span>{locationLabel}</span>
             </button>
-
-            {locationDropdownOpen && (
-              <div className="absolute left-0 mt-1.5 w-48 bg-white border border-gray-100 rounded-2xl shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                <div className="px-3 py-1 text-[10px] uppercase font-bold text-gray-400 tracking-wider">
-                  Delivery Location
-                </div>
-                {locations.map((loc) => (
-                  <button
-                    key={loc}
-                    onClick={() => {
-                      setSelectedLocation(loc);
-                      setLocationDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-center justify-between ${
-                      selectedLocation === loc
-                        ? 'bg-[#E6F7F5] text-[#00A896] font-bold'
-                        : 'text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    <span>{loc}</span>
-                    {selectedLocation === loc && <Check className="w-3.5 h-3.5 text-[#00A896]" />}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           {/* Search Input for Desktop & Tablet */}
@@ -138,13 +102,13 @@ export const Header: React.FC = () => {
             className="flex-1 max-w-xl hidden sm:block"
           >
             <div className="relative flex items-center">
-              <Search className="w-4 h-4 text-gray-400 absolute left-4 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
               <input
                 type="text"
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Search fresh groceries, shops, tech, clothes..."
-                className="w-full pl-11 pr-4 py-2.5 bg-[#F1F5F9]/80 hover:bg-[#F1F5F9] focus:bg-white border border-transparent focus:border-[#00A896] rounded-full text-xs sm:text-sm text-gray-800 placeholder-gray-400 outline-none transition-all shadow-inner"
+                placeholder="Search shops, groceries, electronics, fashion..."
+                className="w-full pl-10 pr-4 py-2 bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200 focus:border-[#056B4E] rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none transition-colors"
               />
             </div>
           </form>
@@ -163,10 +127,10 @@ export const Header: React.FC = () => {
                     <img
                       src={currentUser.avatar}
                       alt={currentUser.name}
-                      className="w-7 h-7 rounded-full object-cover ring-2 ring-[#00A896]/30"
+                      className="w-7 h-7 rounded-full object-cover ring-2 ring-[#056B4E]/30"
                     />
                   ) : (
-                    <div className="w-7 h-7 rounded-full bg-[#00A896] text-white text-xs font-extrabold flex items-center justify-center ring-2 ring-[#00A896]/25">
+                    <div className="w-7 h-7 rounded-full bg-[#056B4E] text-white text-xs font-extrabold flex items-center justify-center ring-2 ring-[#056B4E]/25">
                       {(currentUser.name || 'U').trim().charAt(0).toUpperCase()}
                     </div>
                   )}
@@ -174,7 +138,7 @@ export const Header: React.FC = () => {
                     <div className="text-xs font-bold text-gray-800 truncate max-w-[100px]">
                       {currentUser.name}
                     </div>
-                    <div className="text-[10px] font-semibold text-[#00A896] uppercase">
+                    <div className="text-[10px] font-semibold text-[#056B4E] uppercase">
                       {currentUser.role === 'client' ? 'Shopper' : currentUser.role === 'seller' ? 'Shop Owner' : 'Super Admin'}
                     </div>
                   </div>
@@ -183,7 +147,7 @@ export const Header: React.FC = () => {
               ) : (
                 <button
                   onClick={() => openLoginModal()}
-                  className="text-xs font-bold text-gray-700 hover:text-[#00A896] px-3 py-2 transition-colors cursor-pointer flex items-center space-x-1"
+                  className="text-xs font-bold text-gray-700 hover:text-[#056B4E] px-3 py-2 transition-colors cursor-pointer flex items-center space-x-1"
                 >
                   <UserIcon className="w-4 h-4 text-gray-500" />
                   <span className="hidden sm:inline">Sign In</span>
@@ -199,7 +163,7 @@ export const Header: React.FC = () => {
                   <div className="px-4 py-2 border-b border-gray-100">
                     <p className="text-xs font-bold text-gray-900">{currentUser.name}</p>
                     <p className="text-[11px] text-gray-500 truncate">{currentUser.email}</p>
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#E6F7F5] text-[#00A896]">
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#EAF8F2] text-[#056B4E]">
                       {currentUser.role === 'client' ? 'Customer Account' : currentUser.role === 'seller' ? 'Shop Merchant' : 'Platform Admin'}
                     </span>
                   </div>
@@ -209,7 +173,7 @@ export const Header: React.FC = () => {
                       onClick={() => handleNav('orders')}
                       className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
                     >
-                      <Bike className="w-3.5 h-3.5 text-[#00A896]" />
+                      <Bike className="w-3.5 h-3.5 text-[#056B4E]" />
                       <span>My Orders & Live Tracking</span>
                     </button>
 
@@ -250,7 +214,7 @@ export const Header: React.FC = () => {
                           onClick={openRiderApplicationModal}
                           className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
                         >
-                          <Bike className="w-3.5 h-3.5 text-[#00A896]" />
+                          <Bike className="w-3.5 h-3.5 text-[#056B4E]" />
                           <span>
                             {currentUser.riderApplicationStatus
                               ? `Rider application: ${currentUser.riderApplicationStatus}`
@@ -277,14 +241,14 @@ export const Header: React.FC = () => {
             {/* "Become a Seller" Button */}
             <button
               onClick={openShopApplicationModal}
-              className="hidden md:flex items-center space-x-1 rounded-full border border-emerald-800/15 px-3 py-2 text-xs font-bold text-[#056B4E] transition-colors hover:bg-[#EAF8F2] cursor-pointer"
+              className="hidden md:flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-[#056B4E] transition-colors hover:border-[#056B4E]/30 hover:bg-emerald-50 cursor-pointer"
             >
               <Briefcase className="w-3.5 h-3.5" />
               <span>Sell on Kora</span>
             </button>
             <button
               onClick={openRiderApplicationModal}
-              className="hidden xl:flex items-center space-x-1 px-2 py-2 text-xs font-semibold text-slate-500 transition-colors hover:text-[#056B4E]"
+              className="hidden xl:flex items-center gap-1 px-2 py-2 text-xs font-semibold text-slate-600 transition-colors hover:text-[#056B4E] cursor-pointer"
             >
               <Bike className="h-3.5 w-3.5" />
               <span>Become a rider</span>
@@ -293,21 +257,25 @@ export const Header: React.FC = () => {
             {/* Shopping Cart Button */}
             <button
               onClick={() => setIsCartOpen(true)}
-              className="relative p-2 text-gray-700 hover:text-[#00A896] hover:bg-gray-50 rounded-full transition-colors cursor-pointer"
+              className="relative inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 text-[#056B4E] shadow-sm transition hover:border-emerald-200 hover:bg-emerald-100 cursor-pointer"
               title="Shopping Cart"
+              aria-label={`Shopping cart, ${cartTotalCount} items`}
             >
-              <ShoppingCart className="w-5 h-5 text-gray-700" />
-              {cartTotalCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 bg-[#EF4444] text-white text-[10px] font-extrabold rounded-full w-4 h-4 flex items-center justify-center ring-2 ring-white animate-in zoom-in-50 duration-150">
-                  {cartTotalCount}
-                </span>
-              )}
+              <span className="relative grid h-7 w-7 place-items-center rounded-lg bg-white shadow-xs">
+                <ShoppingCart className="w-[18px] h-[18px]" />
+                {cartTotalCount > 0 && (
+                  <span className="absolute -right-2 -top-2 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#F06522] px-1 text-[10px] font-extrabold text-white ring-2 ring-emerald-50">
+                    {cartTotalCount}
+                  </span>
+                )}
+              </span>
+              <span className="hidden text-xs font-bold sm:inline">Cart</span>
             </button>
 
             {/* Mobile Hamburger toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="sm:hidden p-1.5 text-gray-700 hover:text-[#00A896] rounded-lg cursor-pointer"
+              className="sm:hidden p-1.5 text-gray-700 hover:text-[#056B4E] rounded-lg cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -324,7 +292,7 @@ export const Header: React.FC = () => {
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
               placeholder="Search products, groceries, shops..."
-              className="w-full pl-9 pr-3.5 py-2 bg-[#F1F5F9] focus:bg-white border border-transparent focus:border-[#00A896] rounded-full text-xs text-gray-800 placeholder-gray-400 outline-none transition-all shadow-inner"
+              className="w-full pl-9 pr-3.5 py-2 bg-[#F1F5F9] focus:bg-white border border-transparent focus:border-[#056B4E] rounded-full text-xs text-gray-800 placeholder-gray-400 outline-none transition-all shadow-inner"
             />
           </form>
         </div>
@@ -413,17 +381,17 @@ export const Header: React.FC = () => {
             {/* Delivery Location Header Pill */}
             <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#E6F7F5] text-[#00A896] flex items-center justify-center shadow-xs">
+                <div className="w-8 h-8 rounded-xl bg-[#EAF8F2] text-[#056B4E] flex items-center justify-center shadow-xs">
                   <MapPin className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="text-[10px] uppercase font-bold text-gray-400">Delivery Location</div>
-                  <div className="text-xs font-bold text-gray-900">{selectedLocation}</div>
+                  <div className="text-xs font-bold text-gray-900">{locationLabel}</div>
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-[#00A896] bg-[#E6F7F5] px-2.5 py-1 rounded-full border border-[#00A896]/20">
-                ● Live Active
-              </span>
+              <button type="button" onClick={requestVisitorLocation} disabled={visitorLocationStatus === 'loading'} className="text-[10px] font-bold text-[#056B4E] bg-[#EAF8F2] px-2.5 py-1 rounded-full border border-[#056B4E]/20 disabled:opacity-60">
+                {visitorCoordinates ? 'Location ready' : visitorLocationStatus === 'loading' ? 'Finding shops…' : 'Use my location'}
+              </button>
             </div>
 
             {/* Navigation Buttons (Sleek Icon Containers, Zero Emojis) */}
@@ -503,7 +471,7 @@ export const Header: React.FC = () => {
             
             {/* Partner Applications */}
             <div className="pt-2 border-t border-gray-100 space-y-2">
-              <div className="text-[10px] uppercase font-black text-gray-400 tracking-wider px-1">
+              <div className="text-[10px] uppercase font-bold text-gray-400 tracking-wider px-1">
                 Partner Applications
               </div>
 
@@ -529,7 +497,7 @@ export const Header: React.FC = () => {
                   }}
                   className="p-3 rounded-2xl text-left bg-teal-50/70 hover:bg-teal-50 border border-teal-100 transition-colors cursor-pointer space-y-1.5"
                 >
-                  <div className="w-7 h-7 rounded-xl bg-[#00A896] text-white flex items-center justify-center shadow-xs">
+                  <div className="w-7 h-7 rounded-xl bg-[#056B4E] text-white flex items-center justify-center shadow-xs">
                     <Bike className="w-3.5 h-3.5" />
                   </div>
                   <div className="text-xs font-bold text-gray-900 leading-tight">Become Rider</div>

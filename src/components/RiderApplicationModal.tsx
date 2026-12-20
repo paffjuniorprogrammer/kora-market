@@ -6,13 +6,11 @@ import { X } from 'lucide-react';
 const requiredDocuments: { type: RiderApplicationDocumentType; label: string }[] = [
   { type: 'national_id', label: 'National ID' },
   { type: 'driving_license', label: 'Driving license' },
-  { type: 'police_clearance', label: 'Police clearance' },
-  { type: 'insurance', label: 'Motorcycle insurance' },
-  { type: 'bike_registration', label: 'Motorcycle registration' }
+  { type: 'insurance', label: 'Motorcycle insurance' }
 ];
 
 const inputClass =
-  'mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm outline-none focus:border-[#00A896] focus:bg-white';
+  'mt-1 w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm outline-none focus:border-[#056B4E] focus:bg-white';
 
 export const RiderApplicationModal: React.FC = () => {
   const {
@@ -22,7 +20,8 @@ export const RiderApplicationModal: React.FC = () => {
     submitRiderApplication,
     registerClient,
     signInWithEmail,
-    showToast
+    showToast,
+    deliveryRules
   } = useMarketplace();
 
   const [applicantFullName, setApplicantFullName] = useState('');
@@ -30,16 +29,12 @@ export const RiderApplicationModal: React.FC = () => {
   const [applicantPhone, setApplicantPhone] = useState('');
   const [applicantPassword, setApplicantPassword] = useState('');
   const [accountMode, setAccountMode] = useState<'signup' | 'signin'>('signup');
+  const [agreementRead, setAgreementRead] = useState(false);
+  const [agreementAccepted, setAgreementAccepted] = useState(false);
 
   const [motorcyclePlate, setMotorcyclePlate] = useState('');
   const [nationalIdNumber, setNationalIdNumber] = useState('');
-  const [documents, setDocuments] = useState<Record<RiderApplicationDocumentType, File | null>>({
-    national_id: null,
-    driving_license: null,
-    police_clearance: null,
-    insurance: null,
-    bike_registration: null
-  });
+  const [documents, setDocuments] = useState<Partial<Record<RiderApplicationDocumentType, File | null>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isRiderApplicationModalOpen) return null;
@@ -48,6 +43,10 @@ export const RiderApplicationModal: React.FC = () => {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!deliveryRules.riderAgreementUrl || !agreementRead || !agreementAccepted) {
+      showToast('Open and read the current rider agreement, then confirm it before applying.', 'error');
+      return;
+    }
     const missingDocument = requiredDocuments.find(({ type }) => !documents[type]);
     if (missingDocument) {
       showToast(`Upload the required document: ${missingDocument.label}.`, 'error');
@@ -87,6 +86,8 @@ export const RiderApplicationModal: React.FC = () => {
       await submitRiderApplication({
         motorcyclePlate,
         nationalIdNumber,
+        agreementUrl: deliveryRules.riderAgreementUrl,
+        agreementAccepted,
         documents: requiredDocuments.map(({ type }) => ({
           type,
           file: documents[type]!
@@ -101,7 +102,7 @@ export const RiderApplicationModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm">
-      <section className="relative my-auto max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-8">
+      <section className="relative my-auto max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-8">
         <button
           type="button"
           onClick={closeRiderApplicationModal}
@@ -110,8 +111,8 @@ export const RiderApplicationModal: React.FC = () => {
         >
           <X className="h-5 w-5" />
         </button>
-        <p className="text-xs font-bold uppercase tracking-wider text-[#00A896]">Rider onboarding</p>
-        <h1 className="mt-1 pr-8 text-2xl font-black text-gray-900">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#056B4E]">Rider onboarding</p>
+        <h1 className="mt-1 pr-8 text-2xl font-bold text-gray-900">
           {hasExistingApplication ? 'Rider application status' : 'Apply to become a Kora rider'}
         </h1>
         <p className="mt-1 text-sm text-gray-500">
@@ -139,15 +140,15 @@ export const RiderApplicationModal: React.FC = () => {
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-5">
             {!currentUser && (
-              <div className="rounded-2xl border border-[#00A896]/30 bg-[#E6F7F5]/40 p-4 space-y-3">
+              <div className="rounded-2xl border border-[#056B4E]/30 bg-[#EAF8F2]/40 p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#007A6D] uppercase tracking-wide">
+                  <span className="text-xs font-bold text-[#03523B] uppercase tracking-wide">
                     {accountMode === 'signup' ? '1. Rider Account (New)' : '1. Sign in with Existing Account'}
                   </span>
                   <button
                     type="button"
                     onClick={() => setAccountMode(accountMode === 'signup' ? 'signin' : 'signup')}
-                    className="text-xs text-[#00A896] hover:underline font-bold cursor-pointer"
+                    className="text-xs text-[#056B4E] hover:underline font-bold cursor-pointer"
                   >
                     {accountMode === 'signup' ? 'Already have an account? Sign in' : 'New applicant? Register here'}
                   </button>
@@ -271,9 +272,37 @@ export const RiderApplicationModal: React.FC = () => {
               </div>
             </div>
 
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+              <h2 className="text-sm font-bold text-gray-900">Rider agreement</h2>
+              <p className="mt-1 text-xs leading-5 text-gray-600">Open the agreement and read it before applying. The submit button stays unavailable until you confirm.</p>
+              {deliveryRules.riderAgreementUrl ? (
+                <a
+                  href={deliveryRules.riderAgreementUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setAgreementRead(true)}
+                  className="mt-3 inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#056B4E] ring-1 ring-emerald-200 hover:bg-emerald-100"
+                >
+                  Open rider agreement (PDF)
+                </a>
+              ) : (
+                <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">The admin has not uploaded the rider agreement yet. You can save your application later.</p>
+              )}
+              <label className={`mt-3 flex items-start gap-2 text-xs leading-5 ${agreementRead ? 'text-gray-700' : 'text-gray-400'}`}>
+                <input
+                  type="checkbox"
+                  className="mt-1 accent-[#056B4E]"
+                  checked={agreementAccepted}
+                  disabled={!agreementRead || !deliveryRules.riderAgreementUrl}
+                  onChange={(event) => setAgreementAccepted(event.target.checked)}
+                />
+                <span>I have read and agree to the rider agreement.</span>
+              </label>
+            </div>
+
             <div>
               <h2 className="text-sm font-bold text-gray-900">Required documents</h2>
-              <p className="mt-1 text-xs text-gray-500">PDF, JPG, PNG, or WebP; maximum 10 MB per file.</p>
+              <p className="mt-1 text-xs text-gray-500">National ID, driving license, and motorcycle insurance only. PDF, JPG, PNG, or WebP; maximum 10 MB each.</p>
               <div className="mt-3 space-y-2">
                 {requiredDocuments.map(({ type, label }) => (
                   <label key={type} className="block rounded-xl border border-gray-200 p-3 text-xs font-semibold text-gray-700">
@@ -298,8 +327,8 @@ export const RiderApplicationModal: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="w-full rounded-xl bg-[#00A896] py-3 font-bold text-white hover:bg-[#008B7A] disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={isSubmitting || !deliveryRules.riderAgreementUrl || !agreementRead || !agreementAccepted}
+              className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white hover:bg-[#03523B] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? 'Uploading documents...' : 'Submit rider application'}
             </button>
