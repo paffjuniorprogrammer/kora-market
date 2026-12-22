@@ -201,7 +201,7 @@ interface MarketplaceContextType {
   staffMembers: StaffMember[];
   marketplaceAds: MarketplaceAd[];
   settlementRecords: SettlementRecord[];
-  assignRiderToOrder: (orderId: string, riderId: string) => void;
+  assignRiderToOrder: (orderId: string, riderId: string) => Promise<void>;
   removeRiderFromOrder: (orderId: string) => void;
   approveRiderApplication: (riderId: string) => void;
   rejectRiderApplication: (riderId: string) => void;
@@ -528,7 +528,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     if (account.user.role === 'admin') {
       try {
-        await loadRiderApplications();
+        await loadRiderApplications(account.user);
       } catch (error) {
         console.error('Admin applications could not be loaded:', error);
         showToast('The admin dashboard opened, but some requests could not be loaded. Please try again.', 'error');
@@ -821,7 +821,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   }, []);
 
-  const loadRiderApplications = async () => {
+  const loadRiderApplications = async (viewer: User | null = currentUser) => {
     const client = getSupabaseClient();
     const { data, error } = await client
       .from('rider_applications')
@@ -842,6 +842,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }[];
     if (rows.length === 0) {
       setRiderApplications([]);
+      if (viewer?.role === 'admin') setRiders([]);
       return;
     }
 
@@ -874,6 +875,31 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         .filter((document) => document.application_id === row.id)
         .map((document) => ({ type: document.document_type, storagePath: document.storage_path }))
     })));
+    // The fleet and assignment controls use this same state. Approved applications
+    // are the canonical rider identity records; load them for admins from Supabase.
+    if (viewer?.role === 'admin') {
+      const approvedRows = rows.filter((row) => row.status === 'approved');
+      const ids = approvedRows.map((row) => row.user_id);
+      const [walletResult, profileResult] = ids.length ? await Promise.all([
+        client.from('rider_wallet_transactions').select('rider_id,direction,amount_rwf').in('rider_id', ids),
+        client.from('rider_profiles').select('user_id,is_active').in('user_id', ids)
+      ]) : [{ data: [], error: null }, { data: [], error: null }];
+      if (walletResult.error) throw walletResult.error;
+      if (profileResult.error) throw profileResult.error;
+      const walletTotals = new Map<string, number>();
+      for (const transaction of (walletResult.data || []) as { rider_id: string; direction: string; amount_rwf: number }[]) {
+        walletTotals.set(transaction.rider_id, (walletTotals.get(transaction.rider_id) || 0) + (transaction.direction === 'credit' ? 1 : -1) * Number(transaction.amount_rwf));
+      }
+      const activeById = new Map(((profileResult.data || []) as { user_id: string; is_active: boolean }[]).map((profile) => [profile.user_id, profile.is_active]));
+      setRiders(approvedRows.map((row) => ({
+        id: row.user_id, name: row.full_name, letter: row.full_name.charAt(0).toUpperCase(),
+        motorcyclePlate: row.motorcycle_plate, rating: 5, tripsCount: 0,
+        status: activeById.get(row.user_id) ? 'Active' : 'Offline', phone: row.phone,
+        isVerified: true, walletBalance: walletTotals.get(row.user_id) || 0,
+        totalEarnings: Math.max(0, walletTotals.get(row.user_id) || 0), applicationStatus: 'Approved',
+        joinedDate: row.created_at, nationalIdNumber: row.national_id_number
+      })));
+    }
   };
 
   const loadAdminPersistentData = async (viewer: User | null = currentUser) => {
@@ -1147,7 +1173,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const refreshMarketplaceData = async () => {
     await loadMarketplaceCatalog(currentUser);
     if (currentUser?.role === 'admin') {
-      await loadRiderApplications();
+      await loadRiderApplications(currentUser);
       await loadRiderWithdrawals();
       await loadAdminPersistentData(currentUser);
     }
@@ -1230,6 +1256,26 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
 
       const riderByOrderId = new Map<string, { id: string; name: string; phone: string; motorcyclePlate: string }>();
+      if ((viewer.role === 'client' || viewer.role === 'admin') && data?.length) {
+        const assignedIds = (data as any[]).map((row) => row.rider_id).filter(Boolean);
+        if (viewer.role === 'admin' && assignedIds.length) {
+          const { data: riderDetails, error: riderDetailsError } = await client
+            .from('rider_applications')
+            .select('user_id,full_name,phone,motorcycle_plate')
+            .in('user_id', assignedIds);
+          if (riderDetailsError) console.warn('Assigned rider details could not be loaded:', riderDetailsError.message);
+          else {
+            const byId = new Map((riderDetails || []).map((rider: any) => [rider.user_id, rider]));
+            for (const row of data as any[]) {
+              const rider = byId.get(row.rider_id);
+              if (rider) riderByOrderId.set(row.id, {
+                id: rider.user_id, name: rider.full_name, phone: rider.phone,
+                motorcyclePlate: rider.motorcycle_plate
+              });
+            }
+          }
+        }
+      }
       if (viewer.role === 'client' && data?.length) {
         const { data: riderDetails, error: riderDetailsError } = await client.rpc('get_customer_order_rider_details', {
           p_order_ids: data.map((row: any) => row.id)
@@ -1295,6 +1341,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           paymentProofUrl: proofUrl,
           completedByCustomer: row.completed_by_customer,
           assignedRider: riderByOrderId.get(row.id),
+          rider: viewer.role === 'admin' && riderByOrderId.has(row.id)
+            ? { ...riders.find((rider) => rider.id === row.rider_id), ...riderByOrderId.get(row.id) } as Rider
+            : undefined,
           notes: row.notes || undefined,
           riderRating: row.rider_rating,
           riderReview: row.rider_review
@@ -1305,7 +1354,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch (err) {
       console.warn('Could not load orders:', err);
     }
-  }, [shops, products, currentUser]);
+  }, [shops, products, riders, currentUser]);
 
   const openRiderApplicationModal = () => {
     setIsRiderApplicationModalOpen(true);
@@ -1492,7 +1541,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       p_rejection_reason: reason || null
     });
     if (error) throw error;
-    await loadRiderApplications();
+    await loadRiderApplications(currentUser);
     showToast(approve ? 'Rider approved. They can now sign in through the mobile app.' : 'Rider application rejected.', approve ? 'success' : 'info');
   };
 
@@ -2759,9 +2808,17 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Super Admin: Assign rider to order
-  const assignRiderToOrder = (orderId: string, riderId: string) => {
+  const assignRiderToOrder = async (orderId: string, riderId: string) => {
     const selectedRider = riders.find((r) => r.id === riderId);
-    if (!selectedRider) return;
+    if (!selectedRider) throw new Error('Select an approved rider before assigning the order.');
+
+    if (supabase) {
+      const { error } = await getSupabaseClient().rpc('admin_assign_order_rider', {
+        p_order_id: orderId,
+        p_rider_id: riderId
+      });
+      if (error) throw error;
+    }
 
     setOrders((prev) =>
       prev.map((ord) => {

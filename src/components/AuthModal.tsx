@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { Lock, Mail, Phone, User, X } from 'lucide-react';
+import { LoaderCircle, Lock, Mail, Phone, User, X } from 'lucide-react';
 
 type AuthMode = 'login' | 'register' | 'verify-signup' | 'forgot-password' | 'awaiting-recovery-link' | 'reset-password-link';
 
@@ -312,7 +312,7 @@ export const AuthModal: React.FC = () => {
             className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white transition hover:bg-[#03523B] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting
-              ? 'Please wait...'
+              ? <span className="inline-flex items-center justify-center gap-2"><LoaderCircle className="h-4 w-4 animate-spin" /> Working…</span>
               : mode === 'login' ? 'Sign in'
                 : mode === 'register' ? 'Create customer account'
                   : mode === 'verify-signup' ? 'Verify email'
@@ -415,7 +415,7 @@ export const CompleteProfileModal: React.FC = () => {
             disabled={isSubmitting}
             className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white hover:bg-[#03523B] disabled:opacity-60"
           >
-            {isSubmitting ? 'Saving...' : 'Continue'}
+            {isSubmitting ? <span className="inline-flex items-center justify-center gap-2"><LoaderCircle className="h-4 w-4 animate-spin" /> Working…</span> : 'Continue'}
           </button>
         </form>
       </section>

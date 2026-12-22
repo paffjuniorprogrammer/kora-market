@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import type { ShopApplicationDocument, ShopDocumentType } from '../types';
-import { Navigation, X } from 'lucide-react';
+import { LoaderCircle, Navigation, Search, X } from 'lucide-react';
 import { loadGooglePlaces } from '../lib/googlePlaces';
 
 const requiredDocuments: { type: ShopDocumentType; label: string }[] = [
@@ -42,6 +42,7 @@ export const ShopApplicationModal: React.FC = () => {
   const [locatingShop, setLocatingShop] = useState(false);
   const [shopLocationMessage, setShopLocationMessage] = useState('');
   const businessSearchRef = useRef<HTMLInputElement>(null);
+  const googleAutocompleteRef = useRef<any>(null);
   const [momoMerchantCode, setMomoMerchantCode] = useState('');
   const [momoAccountName, setMomoAccountName] = useState('');
   const [documents, setDocuments] = useState<Partial<Record<ShopDocumentType, File | null>>>({});
@@ -55,19 +56,24 @@ export const ShopApplicationModal: React.FC = () => {
       if (!googleMaps || !businessSearchRef.current) return;
       const autocomplete = new googleMaps.places.Autocomplete(businessSearchRef.current, {
         fields: ['name', 'formatted_address', 'geometry'],
-        componentRestrictions: { country: 'rw' }
+        componentRestrictions: { country: 'rw' },
+        locationBias: { center: { lat: -1.9403, lng: 29.8739 }, radius: 1000 }
       });
+      googleAutocompleteRef.current = autocomplete;
       listener = autocomplete.addListener('place_changed', () => {
         const place = autocomplete.getPlace();
         if (place.name) setName(place.name);
         if (place.formatted_address) setStreet(place.formatted_address);
         const point = place.geometry?.location;
-        if (point) setShopGpsCoordinates({ latitude: point.lat(), longitude: point.lng() });
+        if (point) {
+          setShopGpsCoordinates({ latitude: point.lat(), longitude: point.lng() });
+          setShopLocationMessage(`Google listing selected: ${place.name || 'business'}. Its mapped location will be saved.`);
+        }
       });
     }).catch((error: unknown) => {
       setShopLocationMessage(error instanceof Error ? error.message : 'Google Business search is unavailable.');
     });
-    return () => listener?.remove();
+    return () => { listener?.remove(); googleAutocompleteRef.current = null; };
   }, [isShopApplicationModalOpen]);
 
   if (!isShopApplicationModalOpen) return null;
@@ -81,6 +87,10 @@ export const ShopApplicationModal: React.FC = () => {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!shopGpsCoordinates) {
+      setShopLocationMessage('Set the shop location with GPS or select its Google Business listing before submitting.');
+      return;
+    }
     const missingDocument = requiredDocuments.find((document) => !documents[document.type]);
     if (missingDocument) {
       showToast(`Upload the required document: ${missingDocument.label}.`, 'error');
@@ -298,15 +308,24 @@ export const ShopApplicationModal: React.FC = () => {
 
             <div>
               <h2 className="text-sm font-bold text-gray-900">Shop location</h2>
-              <p className="mt-1 text-xs text-gray-500">If you are at the shop, add a GPS pin so customers and riders can find it. You can continue with the written address if GPS is unavailable.</p>
+              <p className="mt-1 text-xs text-gray-500">Set the shop’s real location with your phone GPS, or select its Google Business listing. A location pin is required.</p>
               <label className="mt-3 block text-xs font-semibold text-gray-700">
                 Find your Google Business Profile
                 <input
                   ref={businessSearchRef}
                   type="search"
-                  placeholder="Search the shop name and choose its listing"
+                  placeholder="Find nearby businesses (within 1 km)"
                   className={`${fieldClass} mt-1`}
                   disabled={!import.meta.env.VITE_GOOGLE_MAPS_API_KEY}
+                  onFocus={() => {
+                    if (!navigator.geolocation) return;
+                    navigator.geolocation.getCurrentPosition(({ coords }) => {
+                      const gps = { latitude: coords.latitude, longitude: coords.longitude };
+                      setShopGpsCoordinates(gps);
+                      setShopLocationMessage('GPS found. Nearby Google listings are prioritized; choose your shop or keep this GPS location.');
+                      googleAutocompleteRef.current?.setOptions({ locationBias: { center: { lat: gps.latitude, lng: gps.longitude }, radius: 1000 } });
+                    }, () => setShopLocationMessage('Could not read phone GPS. Use the GPS button to retry.'), { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+                  }}
                 />
                 {!import.meta.env.VITE_GOOGLE_MAPS_API_KEY && (
                   <span className="mt-1 block font-normal text-gray-500">
@@ -314,6 +333,7 @@ export const ShopApplicationModal: React.FC = () => {
                   </span>
                 )}
               </label>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 disabled={locatingShop}
@@ -338,9 +358,28 @@ export const ShopApplicationModal: React.FC = () => {
                 }}
                 className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#056B4E]/20 bg-[#EAF8F2] px-4 py-2.5 text-sm font-bold text-[#056B4E] disabled:opacity-60"
               >
-                <Navigation className="h-4 w-4" />
+                {locatingShop ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Navigation className="h-4 w-4" />}
                 {locatingShop ? 'Finding shop location…' : shopGpsCoordinates ? 'Shop GPS pin saved' : 'Use current shop GPS location'}
               </button>
+              <button type="button" disabled={locatingShop} onClick={() => {
+                if (!navigator.geolocation) {
+                  setShopLocationMessage('This browser does not support GPS.');
+                  return;
+                }
+                setLocatingShop(true);
+                navigator.geolocation.getCurrentPosition(({ coords }) => {
+                  setShopGpsCoordinates({ latitude: coords.latitude, longitude: coords.longitude });
+                  setShopLocationMessage('Your phone GPS location will be used for this shop.');
+                  googleAutocompleteRef.current?.setOptions({ locationBias: { center: { lat: coords.latitude, lng: coords.longitude }, radius: 1000 } });
+                  setLocatingShop(false);
+                }, () => {
+                  setShopLocationMessage('Could not get a GPS fix. Allow location access and try again.');
+                  setLocatingShop(false);
+                }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+              }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 disabled:opacity-60">
+                <Search className="h-4 w-4" /> Not my business — use GPS
+              </button>
+              </div>
               {shopGpsCoordinates && <p className="mt-1 text-xs text-emerald-700">{shopGpsCoordinates.latitude.toFixed(6)}, {shopGpsCoordinates.longitude.toFixed(6)}</p>}
               {shopLocationMessage && <p role="status" className="mt-1 text-xs text-amber-700">{shopLocationMessage}</p>}
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -414,7 +453,7 @@ export const ShopApplicationModal: React.FC = () => {
               disabled={isSubmitting}
               className="w-full rounded-xl bg-[#056B4E] py-3 font-bold text-white hover:bg-[#03523B] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSubmitting ? 'Uploading documents...' : 'Submit application'}
+              {isSubmitting ? <span className="inline-flex items-center justify-center gap-2"><LoaderCircle className="h-4 w-4 animate-spin" /> Uploading documents…</span> : 'Submit application'}
             </button>
           </form>
         )}

@@ -590,7 +590,7 @@ export const OrdersPage: React.FC = () => {
                                     </span>
                                   ) : (
                                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                                      Dispatching Rider...
+                                      {order.status === 'Delivered' ? 'Delivery complete' : 'Dispatching Rider...'}
                                     </span>
                                   )}
                                 </div>
@@ -623,8 +623,14 @@ export const OrdersPage: React.FC = () => {
                                 ) : (
                                   <div className="bg-white p-3.5 rounded-xl border border-gray-200 text-xs text-gray-500 text-center space-y-1">
                                     <Clock className="w-5 h-5 text-amber-500 mx-auto" />
-                                    <p className="font-semibold text-gray-700">Waiting for Rider Assignment</p>
-                                    <p className="text-[11px]">Waiting {minutesWaiting} min. The offer moves to another nearby online rider if it is not accepted within one minute.</p>
+                                    <p className="font-semibold text-gray-700">
+                                      {order.status === 'Delivered' ? 'Rider details unavailable' : 'Waiting for Rider Assignment'}
+                                    </p>
+                                    <p className="text-[11px]">
+                                      {order.status === 'Delivered'
+                                        ? 'This order was marked delivered without a rider linked to it. Contact support to review the delivery record.'
+                                        : `Order placed ${minutesWaiting} min ago. It will be offered to a nearby online rider when the shop accepts or starts preparing it.`}
+                                    </p>
                                   </div>
                                 )}
 

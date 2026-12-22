@@ -19,7 +19,6 @@ import {
   Percent, 
   Store, 
   X, 
-  Check, 
   ExternalLink,
   Save,
   PackageCheck,
@@ -2414,29 +2413,15 @@ export const SellerDashboard: React.FC = () => {
                 )}
 
                 {selectedOrderDetails.status === 'Preparing' && (
-                  <button
-                    onClick={() => {
-                      updateOrderStatus(selectedOrderDetails.id, 'Rider assigned');
-                      setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Rider assigned' });
-                    }}
-                    className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    Handover to Rider
-                  </button>
+                  <div className="flex-1 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-xs font-semibold text-blue-800">
+                    Order is in the rider dispatch queue. A nearby online rider will receive an offer and update the order when they accept.
+                  </div>
                 )}
 
-                {selectedOrderDetails.status !== 'Delivered' && selectedOrderDetails.status !== 'Cancelled' && (
-                  <button
-                    onClick={() => {
-                      updateOrderStatus(selectedOrderDetails.id, 'Delivered');
-                      setSelectedOrderDetails({ ...selectedOrderDetails, status: 'Delivered', paymentStatus: 'Paid' });
-                      showToast(`Order ${selectedOrderDetails.orderNumber} successfully completed!`, 'success');
-                    }}
-                    className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center space-x-1"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Complete Order (Delivered)</span>
-                  </button>
+                {selectedOrderDetails.status === 'Picked up' && (
+                  <div className="flex-1 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800">
+                    The assigned rider marks this order delivered after handing it to the customer.
+                  </div>
                 )}
 
                 {selectedOrderDetails.status !== 'Cancelled' && selectedOrderDetails.status !== 'Delivered' && (

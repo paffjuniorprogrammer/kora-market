@@ -376,7 +376,7 @@ export const Header: React.FC = () => {
             className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] sm:hidden animate-in fade-in duration-150"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="sm:hidden absolute top-full left-0 right-0 z-50 bg-white border-b border-gray-100 shadow-2xl px-4 py-4 space-y-3 animate-in slide-in-from-top-2 duration-150 rounded-b-3xl">
+          <div className="sm:hidden absolute top-full left-0 right-0 z-50 max-h-[calc(100dvh-13rem)] overflow-y-auto overscroll-contain bg-white border-b border-gray-100 shadow-2xl px-4 pt-4 pb-24 space-y-3 animate-in slide-in-from-top-2 duration-150 rounded-b-3xl">
             
             {/* Delivery Location Header Pill */}
             <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-between">

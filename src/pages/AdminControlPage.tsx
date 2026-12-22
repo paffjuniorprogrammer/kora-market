@@ -2623,10 +2623,16 @@ export const AdminControlPage: React.FC = () => {
                       showToast('Please select a rider to assign', 'error');
                       return;
                     }
-                    assignRiderToOrder(selectedOrderDetails.id, selectedRiderToAssign);
-                    const assigned = riders.find((r) => r.id === selectedRiderToAssign);
-                    setSelectedOrderDetails((prev) => prev ? { ...prev, rider: assigned } : null);
-                    setSelectedRiderToAssign('');
+                    void assignRiderToOrder(selectedOrderDetails.id, selectedRiderToAssign)
+                      .then(() => {
+                        const assigned = riders.find((r) => r.id === selectedRiderToAssign);
+                        setSelectedOrderDetails((prev) => prev ? { ...prev, rider: assigned } : null);
+                        setSelectedRiderToAssign('');
+                      })
+                      .catch((error: unknown) => showToast(
+                        error instanceof Error ? `Unable to assign rider: ${error.message}` : 'Unable to assign rider.',
+                        'error'
+                      ));
                   }}
                   className="w-full sm:w-auto px-4 py-2 bg-[#056B4E] hover:bg-[#028090] text-white font-bold rounded-xl text-xs transition-all cursor-pointer shrink-0"
                 >

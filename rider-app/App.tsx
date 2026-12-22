@@ -175,7 +175,9 @@ function RiderApp() {
         .from('orders')
         .select('id,order_number,status,customer_name,customer_phone,delivery_address,delivery_fee_rwf,shop_id,delivery_latitude,delivery_longitude,order_items(product_name,quantity)')
         .eq('rider_id', userId)
-        .in('status', ['rider_assigned', 'picked_up'])
+        // rider_id is the source of truth for an assignment. Older/admin-created
+        // rows can have an earlier status while still being assigned to this rider.
+        .not('status', 'in', '(delivered,cancelled)')
         .order('created_at', { ascending: false }),
       supabase
         .from('rider_order_offers')
@@ -557,6 +559,17 @@ function RiderApp() {
     }
   };
 
+  const confirmDelivery = (order: RiderOrder) => {
+    Alert.alert(
+      'Confirm delivery',
+      'Have you handed this order to the customer? Confirming will complete the delivery and release the delivery fee to your rider wallet.',
+      [
+        { text: 'Not yet', style: 'cancel' },
+        { text: 'Yes, delivered', onPress: () => void advanceOrder(order, 'delivered') },
+      ]
+    );
+  };
+
   const callPhone = async (phone: string | undefined, label: string) => {
     const cleaned = (phone || '').trim();
     if (!cleaned) {
@@ -828,7 +841,9 @@ function RiderApp() {
                       </Pressable>
                       <Pressable
                         disabled={isBusy}
-                        onPress={() => void advanceOrder(item, item.status === 'rider_assigned' ? 'picked_up' : 'delivered')}
+                        onPress={() => item.status === 'rider_assigned'
+                          ? void advanceOrder(item, 'picked_up')
+                          : confirmDelivery(item)}
                         style={[styles.primaryButton, styles.flexButton, isBusy && styles.buttonDisabled]}
                       >
                         {isBusy ? (
