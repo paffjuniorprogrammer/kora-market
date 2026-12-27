@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import * as Updates from 'expo-updates';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './lib/supabase';
 import RiderMap from './components/RiderMap';
@@ -121,6 +122,7 @@ function RiderApp() {
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locationSettingsNeeded, setLocationSettingsNeeded] = useState(false);
   const [changingAvailability, setChangingAvailability] = useState(false);
+  const [checkingForUpdate, setCheckingForUpdate] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [offerDialogId, setOfferDialogId] = useState<string | null>(null);
   const [expandedOfferItems, setExpandedOfferItems] = useState(false);
@@ -171,7 +173,8 @@ function RiderApp() {
   }, [hasTimedOffer]);
 
   const visibleOrders = orders.filter((order) => !order.offer_expires_at || new Date(order.offer_expires_at).getTime() > nowMs);
-  const incomingOffer = visibleOrders.find((order) => Boolean(order.offer_expires_at) && ['received', 'accepted', 'preparing'].includes(order.status));
+  const incomingOffers = visibleOrders.filter((order) => Boolean(order.offer_expires_at) && ['received', 'accepted', 'preparing'].includes(order.status));
+  const incomingOffer = incomingOffers[0];
   useEffect(() => {
     if (offerDialogId && !orders.some((order) => order.id === offerDialogId)) {
       setOfferDialogId(null);
@@ -186,7 +189,7 @@ function RiderApp() {
 
   const load = useCallback(async (userId: string) => {
     const [presenceResult, assignedResult, offerResult] = await Promise.all([
-      supabase.from('rider_profiles').select('is_active,latitude,longitude').eq('user_id', userId).maybeSingle(),
+      supabase.from('rider_profiles').select('is_active,latitude,longitude,location_updated_at').eq('user_id', userId).maybeSingle(),
       supabase
         .from('orders')
         .select('id,order_number,status,customer_name,customer_phone,delivery_address,delivery_fee_rwf,shop_id,delivery_latitude,delivery_longitude,order_items(product_name,quantity)')
@@ -210,7 +213,14 @@ function RiderApp() {
     const assigned = (assignedResult.data || []).map((order: any) => ({ ...order, offer_expires_at: null }));
     const offers = offerResult.data;
     if (presence) {
-      setActive(presence.is_active);
+      const locationIsFresh = Boolean(
+        presence.location_updated_at &&
+        Date.now() - new Date(presence.location_updated_at).getTime() <= 120_000
+      );
+      setActive(presence.is_active && locationIsFresh);
+      if (presence.is_active && !locationIsFresh) {
+        setMessage('Your saved GPS location expired. Tap Online to refresh your location and receive nearby offers.');
+      }
       if (presence.latitude != null && presence.longitude != null) {
         setCoords({ latitude: presence.latitude, longitude: presence.longitude });
       }
@@ -416,7 +426,7 @@ function RiderApp() {
         throw new Error('Location permission was removed. Allow it again to stay visible for nearby offers.');
       }
       subscription = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 25 },
+        { accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 0 },
         async (result) => {
           if (stopped) return;
           const next = { latitude: result.coords.latitude, longitude: result.coords.longitude };
@@ -462,6 +472,30 @@ function RiderApp() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => void supabase.auth.signOut() },
     ]);
+  };
+
+  const checkForAppUpdate = async () => {
+    if (!Updates.isEnabled) {
+      setMessage('App updates are available in an installed Kora Rider release. This build cannot check for updates.');
+      return;
+    }
+    setCheckingForUpdate(true);
+    try {
+      const update = await Updates.checkForUpdateAsync();
+      if (!update.isAvailable) {
+        Alert.alert('You’re up to date', 'Kora Rider already has the latest version.');
+        return;
+      }
+      await Updates.fetchUpdateAsync();
+      Alert.alert('Update ready', 'Restart Kora Rider now to install the update?', [
+        { text: 'Later', style: 'cancel' },
+        { text: 'Restart and update', onPress: () => { void Updates.reloadAsync(); } },
+      ]);
+    } catch (error) {
+      setMessage(`Could not check for app updates: ${readableError(error)}`);
+    } finally {
+      setCheckingForUpdate(false);
+    }
   };
 
   const toggleAvailability = async (value: boolean) => {
@@ -705,9 +739,17 @@ function RiderApp() {
         </View>
 
         <View style={styles.topActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${visibleOrders.length} delivery notifications`} onPress={() => setOfferDialogId(incomingOffer?.id || visibleOrders[0]?.id || null)} style={styles.notificationButton}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${incomingOffers.length} new delivery offers`}
+            onPress={() => {
+              if (incomingOffer) setOfferDialogId(incomingOffer.id);
+              else setMessage('No new delivery offers right now. Assigned deliveries are listed below.');
+            }}
+            style={styles.notificationButton}
+          >
             <RiderIcon ready={iconsReady} name="notifications-outline" size={22} color={BRAND} />
-            {visibleOrders.length > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{visibleOrders.length > 9 ? '9+' : visibleOrders.length}</Text></View> : null}
+            {incomingOffers.length > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{incomingOffers.length > 9 ? '9+' : incomingOffers.length}</Text></View> : null}
           </Pressable>
           <View style={styles.availability}>
           <Text style={[styles.availabilityText, !active && styles.availabilityTextOff]}>
@@ -1099,6 +1141,19 @@ function RiderApp() {
                 <Text style={styles.statLabel}>RATING</Text>
               </View>
             </View>
+          </View>
+
+          <View style={styles.historyCard}>
+            <Text style={styles.cardTitle}>App updates</Text>
+            <Text style={styles.detailSub}>Check for the latest Kora Rider improvements and install them on this phone.</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={checkingForUpdate}
+              style={[styles.primaryButton, checkingForUpdate && styles.buttonDisabled]}
+              onPress={() => void checkForAppUpdate()}
+            >
+              {checkingForUpdate ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.primaryText}>Check for updates</Text>}
+            </Pressable>
           </View>
 
           <Pressable style={styles.signOutButton} onPress={confirmSignOut}>

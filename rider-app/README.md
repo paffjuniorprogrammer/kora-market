@@ -51,4 +51,6 @@ The installed APK uses Android’s native location permission, so it does not de
 
 The app currently covers foreground availability and location, sequential expiring order offers, accept/decline, pickup/dropoff progress, wallet ledger and withdrawal requests/history, completed-order count, and customer rating summary. The delivery fee is stored in the database and controlled from the admin delivery settings. Offer expiry defaults to 45 seconds and can be changed by an admin through `set_rider_dispatch_settings`.
 
+Riders can open **Profile → Check for updates** to download and apply a compatible app update. The installed APK must be built with Expo Updates enabled first. Publish JavaScript and asset updates to the preview channel with `pnpm dlx eas-cli update --channel preview --message "Describe the rider update" --environment preview`. Changes to native modules, permissions, or Android configuration still need a new APK.
+
 Dispatch refresh and offers currently run while the app is open. Android push notifications and background location need Firebase/Expo credentials and a development/production build; they are not enabled in this scaffold. Current marketplace orders are single-shop orders, so multi-shop pickup in one customer order still needs the previously discussed order schema redesign.
