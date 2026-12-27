@@ -14,6 +14,8 @@ create table if not exists public.platform_settings (
 insert into public.platform_settings(singleton) values (true) on conflict (singleton) do nothing;
 alter table public.platform_settings enable row level security;
 grant select on public.platform_settings to anon, authenticated;
+drop policy if exists "Anyone can read public platform settings" on public.platform_settings;
+drop policy if exists "Admins can update platform settings" on public.platform_settings;
 create policy "Anyone can read public platform settings" on public.platform_settings for select to anon, authenticated using (singleton);
 create policy "Admins can update platform settings" on public.platform_settings for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
@@ -50,6 +52,10 @@ create trigger set_marketplace_ads_updated_at before update on public.marketplac
 alter table public.marketplace_ads enable row level security;
 grant select on public.marketplace_ads to anon,authenticated;
 grant insert,update,delete on public.marketplace_ads to authenticated;
+drop policy if exists "Public can read active marketplace ads" on public.marketplace_ads;
+drop policy if exists "Admins can create marketplace ads" on public.marketplace_ads;
+drop policy if exists "Admins can update marketplace ads" on public.marketplace_ads;
+drop policy if exists "Admins can delete marketplace ads" on public.marketplace_ads;
 create policy "Public can read active marketplace ads" on public.marketplace_ads for select to anon,authenticated using (active or public.is_platform_admin());
 create policy "Admins can create marketplace ads" on public.marketplace_ads for insert to authenticated with check (public.is_platform_admin() and created_by=(select auth.uid()));
 create policy "Admins can update marketplace ads" on public.marketplace_ads for update to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
@@ -72,6 +78,7 @@ drop trigger if exists set_platform_staff_updated_at on public.platform_staff_me
 create trigger set_platform_staff_updated_at before update on public.platform_staff_members for each row execute function public.set_updated_at();
 alter table public.platform_staff_members enable row level security;
 grant select,insert,update,delete on public.platform_staff_members to authenticated;
+drop policy if exists "Admins manage platform staff directory" on public.platform_staff_members;
 create policy "Admins manage platform staff directory" on public.platform_staff_members for all to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
 create table if not exists public.shop_settlements (
@@ -83,6 +90,7 @@ create table if not exists public.shop_settlements (
 create index if not exists shop_settlements_created_idx on public.shop_settlements(created_at desc);
 alter table public.shop_settlements enable row level security;
 grant select on public.shop_settlements to authenticated;
+drop policy if exists "Admins can read shop settlements" on public.shop_settlements;
 create policy "Admins can read shop settlements" on public.shop_settlements for select to authenticated using (public.is_platform_admin());
 create or replace function public.record_shop_settlement(p_shop_id uuid,p_settlement_type text,p_amount_rwf bigint,p_reference_note text default null)
 returns uuid language plpgsql security definer set search_path = '' as $$

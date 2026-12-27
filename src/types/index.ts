@@ -149,6 +149,9 @@ export interface RiderWithdrawalRequest {
   riderName: string;
   riderPhone: string;
   amount: number;
+  commissionRatePercent: number;
+  commissionAmount: number;
+  payoutAmount: number;
   momoNumber: string;
   requestedAt: string;
   status: 'Pending' | 'Approved' | 'Rejected';
@@ -236,6 +239,7 @@ export interface WholesaleAccount {
 
 export interface DeliveryRuleConfig {
   salesCommissionPercent: number;
+  riderCommissionPercent: number;
   deliveryBaseFee: number;
   ratePerKm: number;
   ratePerKg: number;
@@ -246,6 +250,15 @@ export interface DeliveryRuleConfig {
   riderAgreementUrl?: string;
   privacyUrl?: string;
   refundPolicyUrl?: string;
+}
+
+export interface PlatformWalletSummary {
+  riderFundsBalance: number;
+  commissionBalance: number;
+  riderRemittancesReceived: number;
+  riderPayoutsSent: number;
+  commissionsReceived: number;
+  pendingRiderPayouts: number;
 }
 
 export type UserRole = 'client' | 'seller' | 'admin';
@@ -270,8 +283,8 @@ export interface ShopApplicationInput {
   cell: string;
   street: string;
   landmark: string;
-  momoMerchantCode: string;
-  momoAccountName: string;
+  momoMerchantCode?: string;
+  momoAccountName?: string;
   gpsCoordinates?: { latitude: number; longitude: number } | null;
   documents: ShopApplicationDocument[];
 }

@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { X, UploadCloud, CheckCircle2, FileImage, Smartphone, Camera, RefreshCw, AlertCircle } from 'lucide-react';
+import { X, UploadCloud, CheckCircle2, FileImage, Camera, RefreshCw, AlertCircle } from 'lucide-react';
 import { getSupabaseClient } from '../lib/supabase';
 
 export const UploadProofModal: React.FC = () => {
@@ -9,13 +9,11 @@ export const UploadProofModal: React.FC = () => {
     setUploadPaymentProofModalOrder,
     currentUser,
     loadOrders,
-    shops,
   } = useMarketplace();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string>('');
   const [previewImage, setPreviewImage] = useState<string | null>(null);
-  const [momoRef, setMomoRef] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<boolean>(false);
@@ -24,8 +22,6 @@ export const UploadProofModal: React.FC = () => {
   if (!uploadPaymentProofModalOrder) return null;
 
   const order = uploadPaymentProofModalOrder;
-  const momoCode = shops.find((shop) => shop.id === order.shopId)?.momoCode;
-
   const handleDeviceFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -48,8 +44,12 @@ export const UploadProofModal: React.FC = () => {
       setSubmitError('Please upload a payment screenshot or receipt photo.');
       return;
     }
-    if (momoRef.trim().length < 3) {
-      setSubmitError('Please enter your MoMo Transaction ID (at least 3 characters).');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(selectedFile.type)) {
+      setSubmitError('Upload a JPG, PNG, or WebP payment receipt image.');
+      return;
+    }
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setSubmitError('Payment proof images must be 10 MB or smaller.');
       return;
     }
     setIsSubmitting(true);
@@ -71,7 +71,7 @@ export const UploadProofModal: React.FC = () => {
       // Call the RPC to record the proof in the DB
       const { error: rpcError } = await client.rpc('submit_order_payment_proof', {
         p_order_id: order.id,
-        p_transaction_reference: momoRef.trim(),
+        p_transaction_reference: null,
         p_storage_path: storagePath,
         p_amount_rwf: order.totalPrice,
       });
@@ -105,7 +105,7 @@ export const UploadProofModal: React.FC = () => {
         <div className="bg-[#EAF8F2] p-4 sm:p-5 border-b border-[#056B4E]/15 flex items-center justify-between sticky top-0 z-10">
           <div className="flex items-center space-x-3">
             <div className="w-10 h-10 rounded-2xl bg-[#056B4E] text-white flex items-center justify-center shadow-xs">
-              <Smartphone className="w-5 h-5" />
+              <FileImage className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-base font-bold text-[#13221C]">Upload Payment Proof</h3>
@@ -122,14 +122,13 @@ export const UploadProofModal: React.FC = () => {
 
         {/* Modal Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
-          {/* MTN / Airtel Rwanda Info */}
+          {/* Payment proof instructions */}
           <div className="bg-[#FFF5EE] border border-[#F06522]/20 rounded-2xl p-3.5 text-xs text-gray-700 space-y-1.5">
             <div className="flex items-center justify-between font-semibold text-[#F06522]">
-              <span>MTN Mobile Money / Airtel Money</span>
-              <span className="text-[10px] bg-[#F06522] text-white px-2 py-0.5 rounded-full font-bold">MoMo Pay</span>
+              <span>Payment receipt</span>
+              <span className="text-[10px] bg-[#F06522] text-white px-2 py-0.5 rounded-full font-bold">IMAGE ONLY</span>
             </div>
-            <p>Send <strong>{order.totalPrice.toLocaleString()} RWF</strong> to the shop’s MoMo Pay code: <code className="bg-white px-2 py-0.5 rounded font-mono font-bold text-[#13221C]">{momoCode || 'Not provided'}</code> ({order.shopName})</p>
-            {momoCode && <p className="text-gray-500 text-[11px]">Dial: <strong>*182*8*1*{momoCode}*{order.totalPrice}#</strong></p>}
+            <p>Pay <strong>{order.totalPrice.toLocaleString()} RWF</strong> to {order.shopName} using the payment details provided by the shop, then upload your receipt. A transaction ID is not required.</p>
           </div>
 
           {/* Amount Breakdown */}
@@ -230,21 +229,6 @@ export const UploadProofModal: React.FC = () => {
                 </button>
               )}
             </div>
-          </div>
-
-          {/* MoMo Reference number */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              MoMo Transaction ID <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={momoRef}
-              onChange={(e) => setMomoRef(e.target.value)}
-              placeholder="e.g. TXN-89429184"
-              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#056B4E] focus:bg-white transition-colors"
-            />
           </div>
 
           {/* Error banner */}

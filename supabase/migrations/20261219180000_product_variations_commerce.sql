@@ -40,6 +40,13 @@ alter table public.product_images enable row level security;
 alter table public.product_variants enable row level security;
 grant select on public.product_images, public.product_variants to anon, authenticated;
 
+-- Production may already have these policies from an earlier manual schema
+-- apply. Recreate them here so this migration remains safe to replay.
+drop policy if exists "Public can view media for published products" on public.product_images;
+drop policy if exists "Managers can view all shop product media" on public.product_images;
+drop policy if exists "Public can view variants for published products" on public.product_variants;
+drop policy if exists "Managers can view all shop variants" on public.product_variants;
+
 create policy "Public can view media for published products" on public.product_images
   for select to anon, authenticated using (
     exists (select 1 from public.products p where p.id = product_images.product_id and p.status = 'enabled')

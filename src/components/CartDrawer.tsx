@@ -18,7 +18,6 @@ export const CartDrawer: React.FC = () => {
     checkoutCart,
     openLoginModal,
     showToast,
-    shops,
     setCurrentPage,
     visitorCoordinates
   } = useMarketplace();
@@ -239,22 +238,9 @@ export const CartDrawer: React.FC = () => {
           ) : (
             /* Checkout Form */
             <form onSubmit={handleConfirmOrder} id="checkout-form" className="space-y-3.5">
-              <div className="bg-[#EAF8F2] p-3.5 rounded-2xl border border-[#056B4E]/30 text-xs space-y-1.5">
-                <div className="flex items-center justify-between font-bold text-[#03523B]">
-                  <span className="flex items-center space-x-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#056B4E]" />
-                    <span>Pay Directly via MTN MoMo:</span>
-                  </span>
-                  <span className="text-[10px] bg-white px-2 py-0.5 rounded-full border border-[#056B4E]/20 font-extrabold text-[#056B4E]">
-                    MoMo PAY CODE
-                  </span>
-                </div>
-                <p className="text-gray-800 text-xs font-semibold">
-                  Dial: <code className="bg-white px-2 py-0.5 rounded-md font-mono text-[#056B4E] border border-[#056B4E]/30">{shops.find(s => s.id === cart[0]?.product.shopId)?.momoCode ? `*182*8*1*${shops.find(s => s.id === cart[0]?.product.shopId)?.momoCode}#` : 'Merchant payment details unavailable'}</code>
-                </p>
-                <p className="text-gray-500 text-[11px]">
-                  Name: <strong>{shops.find(s => s.id === cart[0]?.product.shopId)?.momoName || 'Merchant account not provided'}</strong> · Total: <strong>{cartGrandTotal.toLocaleString()} RWF</strong>
-                </p>
+              <div className="rounded-2xl border border-[#056B4E]/20 bg-[#EAF8F2] p-3.5 text-xs text-gray-700">
+                <div className="flex items-center gap-2 font-bold text-[#03523B]"><ShieldCheck className="h-4 w-4" /> Payment proof required</div>
+                <p className="mt-1 text-[11px]">After placing your order, pay the shop using the payment details they provide and upload a receipt or screenshot from the Orders page.</p>
               </div>
 
               <div className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-xs">
@@ -321,11 +307,6 @@ export const CartDrawer: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-emerald-900/10 bg-white px-3 py-2.5 text-xs">
-              <span className="flex items-center gap-2 text-gray-600"><ShieldCheck className="h-4 w-4 text-[#056B4E]" />Payment method</span>
-              <span className="font-bold text-gray-800">MTN Mobile Money</span>
-            </div>
-            <p className="-mt-1 text-[10px] leading-4 text-gray-500">Pay the shop using its MTN MoMo Pay code at checkout.</p>
 
             {!isCheckingOut ? (
               <button

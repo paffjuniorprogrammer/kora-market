@@ -15,6 +15,7 @@ import type {
   StaffMember,
   MarketplaceAd,
   SettlementRecord,
+  PlatformWalletSummary,
   ShopApplicationInput,
   RiderApplication,
   RiderApplicationInput,
@@ -198,6 +199,7 @@ interface MarketplaceContextType {
   // Platform & Super Admin Management
   riders: Rider[];
   riderWithdrawals: RiderWithdrawalRequest[];
+  platformWallet: PlatformWalletSummary;
   staffMembers: StaffMember[];
   marketplaceAds: MarketplaceAd[];
   settlementRecords: SettlementRecord[];
@@ -303,6 +305,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [notifications, setNotifications] = useState<ShopNotification[]>(() => supabase ? [] : INITIAL_SHOP_NOTIFICATIONS);
   const [riders, setRiders] = useState<Rider[]>(() => supabase ? [] : INITIAL_RIDERS);
   const [riderWithdrawals, setRiderWithdrawals] = useState<RiderWithdrawalRequest[]>([]);
+  const [platformWallet, setPlatformWallet] = useState<PlatformWalletSummary>({
+    riderFundsBalance: 0, commissionBalance: 0, riderRemittancesReceived: 0, riderPayoutsSent: 0, commissionsReceived: 0, pendingRiderPayouts: 0
+  });
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>(() => supabase ? [] : INITIAL_STAFF_MEMBERS);
   const [marketplaceAds, setMarketplaceAds] = useState<MarketplaceAd[]>(() => supabase ? [] : INITIAL_MARKETPLACE_ADS);
   const [settlementRecords, setSettlementRecords] = useState<SettlementRecord[]>(() => supabase ? [] : INITIAL_SETTLEMENT_RECORDS);
@@ -748,8 +753,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       p_cell: input.cell.trim(),
       p_street: input.street.trim(),
       p_landmark: input.landmark.trim(),
-      p_momo_merchant_code: input.momoMerchantCode.trim(),
-      p_momo_account_name: input.momoAccountName.trim(),
+      p_momo_merchant_code: input.momoMerchantCode?.trim() || null,
+      p_momo_account_name: input.momoAccountName?.trim() || null,
       p_latitude: input.gpsCoordinates?.latitude ?? null,
       p_longitude: input.gpsCoordinates?.longitude ?? null,
       p_documents: documents
@@ -880,23 +885,33 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (viewer?.role === 'admin') {
       const approvedRows = rows.filter((row) => row.status === 'approved');
       const ids = approvedRows.map((row) => row.user_id);
-      const [walletResult, profileResult] = ids.length ? await Promise.all([
+      const [walletResult, profileResult, withdrawalResult, tripsResult] = ids.length ? await Promise.all([
         client.from('rider_wallet_transactions').select('rider_id,direction,amount_rwf').in('rider_id', ids),
-        client.from('rider_profiles').select('user_id,is_active').in('user_id', ids)
-      ]) : [{ data: [], error: null }, { data: [], error: null }];
+        client.from('rider_profiles').select('user_id,is_active').in('user_id', ids),
+        client.from('rider_withdrawal_requests').select('rider_id,amount_rwf').in('rider_id', ids).eq('status', 'pending'),
+        client.from('orders').select('rider_id').in('rider_id', ids).eq('status', 'delivered')
+      ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
       if (walletResult.error) throw walletResult.error;
       if (profileResult.error) throw profileResult.error;
+      if (withdrawalResult.error) throw withdrawalResult.error;
+      if (tripsResult.error) throw tripsResult.error;
       const walletTotals = new Map<string, number>();
+      const earningsTotals = new Map<string, number>();
+      const pendingTotals = new Map<string, number>();
+      const tripsTotals = new Map<string, number>();
       for (const transaction of (walletResult.data || []) as { rider_id: string; direction: string; amount_rwf: number }[]) {
         walletTotals.set(transaction.rider_id, (walletTotals.get(transaction.rider_id) || 0) + (transaction.direction === 'credit' ? 1 : -1) * Number(transaction.amount_rwf));
+        if (transaction.direction === 'credit') earningsTotals.set(transaction.rider_id, (earningsTotals.get(transaction.rider_id) || 0) + Number(transaction.amount_rwf));
       }
+      for (const request of (withdrawalResult.data || []) as { rider_id: string; amount_rwf: number }[]) pendingTotals.set(request.rider_id, (pendingTotals.get(request.rider_id) || 0) + Number(request.amount_rwf));
+      for (const trip of (tripsResult.data || []) as { rider_id: string }[]) tripsTotals.set(trip.rider_id, (tripsTotals.get(trip.rider_id) || 0) + 1);
       const activeById = new Map(((profileResult.data || []) as { user_id: string; is_active: boolean }[]).map((profile) => [profile.user_id, profile.is_active]));
       setRiders(approvedRows.map((row) => ({
         id: row.user_id, name: row.full_name, letter: row.full_name.charAt(0).toUpperCase(),
-        motorcyclePlate: row.motorcycle_plate, rating: 5, tripsCount: 0,
+        motorcyclePlate: row.motorcycle_plate, rating: 5, tripsCount: tripsTotals.get(row.user_id) || 0,
         status: activeById.get(row.user_id) ? 'Active' : 'Offline', phone: row.phone,
-        isVerified: true, walletBalance: walletTotals.get(row.user_id) || 0,
-        totalEarnings: Math.max(0, walletTotals.get(row.user_id) || 0), applicationStatus: 'Approved',
+        isVerified: true, walletBalance: (walletTotals.get(row.user_id) || 0) - (pendingTotals.get(row.user_id) || 0),
+        totalEarnings: earningsTotals.get(row.user_id) || 0, applicationStatus: 'Approved',
         joinedDate: row.created_at, nationalIdNumber: row.national_id_number
       })));
     }
@@ -909,12 +924,14 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
     const client = getSupabaseClient();
-    const [staffResult, settlementResult] = await Promise.all([
+    const [staffResult, settlementResult, walletResult] = await Promise.all([
       client.from('platform_staff_members').select('id,full_name,email,phone,role,active,permissions,created_at').order('created_at', { ascending: false }),
-      client.from('shop_settlements').select('id,shop_id,shop_name,shop_code,settlement_type,amount_rwf,recorded_by_name,reference_note,created_at').order('created_at', { ascending: false })
+      client.from('shop_settlements').select('id,shop_id,shop_name,shop_code,settlement_type,amount_rwf,recorded_by_name,reference_note,created_at').order('created_at', { ascending: false }),
+      client.rpc('get_platform_wallet_summary')
     ]);
     if (staffResult.error) throw staffResult.error;
     if (settlementResult.error) throw settlementResult.error;
+    if (walletResult.error) throw walletResult.error;
     setStaffMembers(((staffResult.data || []) as any[]).map((row) => ({
       id: row.id, name: row.full_name, email: row.email, phone: row.phone, role: row.role,
       status: row.active ? 'Active' : 'Inactive', permissions: row.permissions || [],
@@ -926,6 +943,15 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       settledAt: new Date(row.created_at).toLocaleString('en-GB'),
       recordedBy: row.recorded_by_name, status: 'Paid', referenceNote: row.reference_note || undefined
     })));
+    const wallet = ((walletResult.data || []) as any[])[0];
+    setPlatformWallet(wallet ? {
+      riderFundsBalance: Number(wallet.rider_funds_balance_rwf || 0),
+      commissionBalance: Number(wallet.commission_balance_rwf || 0),
+      riderRemittancesReceived: Number(wallet.rider_remittances_received_rwf || 0),
+      riderPayoutsSent: Number(wallet.rider_payouts_sent_rwf || 0),
+      commissionsReceived: Number(wallet.commissions_received_rwf || 0),
+      pendingRiderPayouts: Number(wallet.pending_rider_payouts_rwf || 0)
+    } : { riderFundsBalance: 0, commissionBalance: 0, riderRemittancesReceived: 0, riderPayoutsSent: 0, commissionsReceived: 0, pendingRiderPayouts: 0 });
   };
 
   const loadMarketplaceCatalog = async (viewer: User | null = currentUser) => {
@@ -939,7 +965,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         ? `${publicShopColumns}, phone, email, rejection_reason, commission_rate_percent`
         : publicShopColumns;
 
-      const [shopResult, reviewResult, productResult, costResult, payoutResult, variantResult, galleryResult, adsResult, settingsResult] = await Promise.all([
+      const [shopResult, reviewResult, productResult, costResult, variantResult, galleryResult, adsResult, settingsResult, financeResult] = await Promise.all([
       client
         .from('shops')
         .select(shopColumns)
@@ -952,24 +978,24 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       viewer?.role === 'seller' || viewer?.role === 'admin'
         ? client.from('product_costs').select('product_id, purchase_price_rwf')
         : Promise.resolve({ data: [], error: null }),
-      viewer?.role === 'seller' || viewer?.role === 'admin'
-        ? client.from('shop_payout_accounts').select('shop_id, merchant_code, account_name, phone')
-        : client.rpc('get_public_shop_payment_details'),
       client.from('product_variants').select('id,product_id,sku,attributes,price_rwf,stock_quantity,is_available,image_path'),
       client.from('product_images').select('id,product_id,image_path,sort_order').order('sort_order'),
       client.from('marketplace_ads').select('id,title,subtitle,badge,image_url,target_type,target_value,active,clicks').order('created_at', { ascending: false }),
-      client.from('platform_settings').select('sales_commission_percent,delivery_base_fee_rwf,rate_per_km_rwf,rate_per_kg_rwf,support_phone,support_whatsapp,support_email,terms_url,rider_agreement_url,privacy_url,refund_policy_url').eq('singleton', true).single()
+      client.from('platform_settings').select('sales_commission_percent,rider_commission_percent,delivery_base_fee_rwf,rate_per_km_rwf,rate_per_kg_rwf,support_phone,support_whatsapp,support_email,terms_url,rider_agreement_url,privacy_url,refund_policy_url').eq('singleton', true).single(),
+      viewer?.role === 'seller' || viewer?.role === 'admin'
+        ? client.rpc('get_shop_financial_balances', { p_shop_id: null })
+        : Promise.resolve({ data: [], error: null })
     ]);
 
     if (shopResult.error) throw shopResult.error;
     if (reviewResult.error) throw reviewResult.error;
     if (productResult.error) throw productResult.error;
     if (costResult.error) throw costResult.error;
-    if (payoutResult.error) throw payoutResult.error;
     if (variantResult.error) throw variantResult.error;
     if (galleryResult.error) throw galleryResult.error;
     if (adsResult.error) throw adsResult.error;
     if (settingsResult.error) throw settingsResult.error;
+    if (financeResult.error) throw financeResult.error;
 
     const rows = (shopResult.data || []) as unknown as {
       id: string;
@@ -1007,14 +1033,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         count: Number(review.review_count)
       });
     }
-    const payoutByShop = new Map(
-      ((payoutResult.data || []) as {
-        shop_id: string;
-        merchant_code: string;
-        account_name: string;
-        phone: string | null;
-      }[]).map((payout) => [payout.shop_id, payout])
-    );
+    const financesByShop = new Map(((financeResult.data || []) as {
+      shop_id: string; total_sales_rwf: number; rider_delivery_owed_rwf: number;
+      platform_commission_owed_rwf: number; commission_rate_percent: number;
+    }[]).map((finance) => [finance.shop_id, finance]));
     const imageUrl = (bucket: string, path: string | null) => {
       if (!path) return '';
       if (/^(https?:|data:)/i.test(path)) return path;
@@ -1040,14 +1062,14 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         rating: ratings.count ? ratings.total / ratings.count : 0,
         reviewsCount: ratings.count,
         viewCount: Number(row.view_count || 0),
-        commissionRate: row.commission_rate_percent === null ? undefined : Number(row.commission_rate_percent),
+        commissionRate: Number(financesByShop.get(row.id)?.commission_rate_percent ?? settingsResult.data.sales_commission_percent),
+        totalEarnings: Number(financesByShop.get(row.id)?.total_sales_rwf || 0),
+        unremittedDeliveryFees: Number(financesByShop.get(row.id)?.rider_delivery_owed_rwf || 0),
+        unpaidCommission: Number(financesByShop.get(row.id)?.platform_commission_owed_rwf || 0),
         openHours: row.open_time && row.close_time ? `${row.open_time} - ${row.close_time}` : 'Hours not set',
         openTime: row.open_time || undefined,
         closeTime: row.close_time || undefined,
         isOpen: row.is_open,
-        momoCode: payoutByShop.get(row.id)?.merchant_code,
-        momoName: payoutByShop.get(row.id)?.account_name,
-        momoPhone: payoutByShop.get(row.id)?.phone || undefined,
         status: ({
           pending: 'Pending',
           active: 'Active',
@@ -1148,6 +1170,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setDeliveryRules((rules) => ({
       ...rules,
       salesCommissionPercent: Number(settingsResult.data.sales_commission_percent),
+      riderCommissionPercent: Number(settingsResult.data.rider_commission_percent),
       deliveryBaseFee: Number(settingsResult.data.delivery_base_fee_rwf),
       ratePerKm: Number(settingsResult.data.rate_per_km_rwf),
       ratePerKg: Number(settingsResult.data.rate_per_kg_rwf),
@@ -1276,7 +1299,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           }
         }
       }
-      if (viewer.role === 'client' && data?.length) {
+      if ((viewer.role === 'client' || viewer.role === 'seller') && data?.length) {
         const { data: riderDetails, error: riderDetailsError } = await client.rpc('get_customer_order_rider_details', {
           p_order_ids: data.map((row: any) => row.id)
         });
@@ -1286,9 +1309,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           for (const rider of riderDetails || []) {
             riderByOrderId.set(rider.order_id, {
               id: rider.rider_id,
-              name: rider.rider_name,
-              phone: rider.rider_phone,
-              motorcyclePlate: rider.motorcycle_plate
+              name: rider.rider_name || 'Assigned rider',
+              phone: rider.rider_phone || '',
+              motorcyclePlate: rider.motorcycle_plate || ''
             });
           }
         }
@@ -1341,8 +1364,22 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           paymentProofUrl: proofUrl,
           completedByCustomer: row.completed_by_customer,
           assignedRider: riderByOrderId.get(row.id),
-          rider: viewer.role === 'admin' && riderByOrderId.has(row.id)
-            ? { ...riders.find((rider) => rider.id === row.rider_id), ...riderByOrderId.get(row.id) } as Rider
+          rider: (viewer.role === 'admin' || viewer.role === 'seller') && riderByOrderId.has(row.id)
+            ? {
+                id: riderByOrderId.get(row.id)!.id,
+                name: riderByOrderId.get(row.id)!.name,
+                letter: riderByOrderId.get(row.id)!.name.charAt(0).toUpperCase(),
+                motorcyclePlate: riderByOrderId.get(row.id)!.motorcyclePlate,
+                phone: riderByOrderId.get(row.id)!.phone,
+                rating: 0,
+                tripsCount: 0,
+                status: 'On Delivery',
+                isVerified: true,
+                walletBalance: 0,
+                totalEarnings: 0,
+                applicationStatus: 'Approved',
+                joinedDate: ''
+              } as Rider
             : undefined,
           notes: row.notes || undefined,
           riderRating: row.rider_rating,
@@ -1372,9 +1409,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const rateShop = async (shopId: string, rating: number, review = '') => {
     if (!supabase) throw new Error('Shop ratings are unavailable while the marketplace database is disconnected.');
+    if (!currentUser) throw new Error('Sign in before reviewing a shop.');
     const { error } = await getSupabaseClient().rpc('submit_shop_review', {
       p_shop_id: shopId,
-      p_visitor_id: getVisitorId(),
+      p_visitor_id: currentUser.id,
       p_rating: rating,
       p_review: review.trim() || null
     });
@@ -1385,6 +1423,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const enableOfferNotifications = async () => {
     try {
+      if (!currentUser) throw new Error('Sign in before enabling offer notifications.');
       const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
       if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
         throw new Error('This browser does not support background notifications.');
@@ -1402,7 +1441,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       });
       const json = subscription.toJSON();
       const { error } = await getSupabaseClient().rpc('save_offer_push_subscription', {
-        p_visitor_id: getVisitorId(), p_endpoint: json.endpoint,
+        p_visitor_id: currentUser.id, p_endpoint: json.endpoint,
         p_p256dh: json.keys?.p256dh, p_auth_key: json.keys?.auth
       });
       if (error) throw error;
@@ -1558,11 +1597,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const client = getSupabaseClient();
     const { data, error } = await client
       .from('rider_withdrawal_requests')
-      .select('id,rider_id,amount_rwf,status,transaction_reference,requested_at,reviewed_at')
+      .select('id,rider_id,amount_rwf,commission_percent,commission_amount_rwf,payout_amount_rwf,status,transaction_reference,requested_at,reviewed_at')
       .order('requested_at', { ascending: false });
     if (error) throw error;
     const requests = (data || []) as {
-      id: string; rider_id: string; amount_rwf: number; status: 'pending' | 'approved' | 'rejected';
+      id: string; rider_id: string; amount_rwf: number; commission_percent: number; commission_amount_rwf: number; payout_amount_rwf: number; status: 'pending' | 'approved' | 'rejected';
       transaction_reference: string | null; requested_at: string; reviewed_at: string | null;
     }[];
     const userIds = [...new Set(requests.map((request) => request.rider_id))];
@@ -1578,6 +1617,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         riderName: profile?.full_name || 'Rider',
         riderPhone: profile?.phone || '',
         amount: Number(request.amount_rwf),
+        commissionRatePercent: Number(request.commission_percent || 0),
+        commissionAmount: Number(request.commission_amount_rwf || 0),
+        payoutAmount: Number(request.payout_amount_rwf ?? request.amount_rwf),
         momoNumber: profile?.phone || '',
         requestedAt: new Date(request.requested_at).toLocaleString(),
         status: request.status === 'pending' ? 'Pending' : request.status === 'approved' ? 'Approved' : 'Rejected',
@@ -1756,6 +1798,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
         void loadOrders(currentUser).catch((error: unknown) => console.error('Could not refresh live orders:', error));
+        void loadMarketplaceCatalog(currentUser).catch((error: unknown) => console.error('Could not refresh live shop balances:', error));
       }, 200);
     };
     let channel = client.channel(`live-orders-${currentUser.id}`);
@@ -1783,15 +1826,37 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           });
         } else new Notification(title, { body, icon: '/pwa-icon.svg' });
       }
-    }).subscribe();
+    }).subscribe((status) => {
+      if (status === 'SUBSCRIBED') refreshOrders();
+      // The timer below keeps order cards current while a mobile WebSocket is
+      // reconnecting or the phone changes networks.
+    });
+    const pollTimer = window.setInterval(refreshOrders, 5000);
     const refreshOnFocus = () => refreshOrders();
     window.addEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
+      window.clearInterval(pollTimer);
       window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
       void client.removeChannel(channel);
     };
   }, [currentUser?.id, currentUser?.role, currentUser?.shopId, loadOrders, playOrderAlert]);
+
+  useEffect(() => {
+    if (!supabase || currentUser?.role !== 'admin') return;
+    const refreshFinance = () => {
+      void Promise.all([
+        loadRiderWithdrawals(),
+        loadRiderApplications(currentUser),
+        loadAdminPersistentData(currentUser)
+      ]).catch((error: unknown) => console.error('Could not refresh live rider finance data:', error));
+    };
+    refreshFinance();
+    const timer = window.setInterval(refreshFinance, 15000);
+    return () => window.clearInterval(timer);
+  }, [currentUser?.id, currentUser?.role]);
 
   useEffect(() => {
     if (!supabase || !currentUser) return;
@@ -2048,7 +2113,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const targetOrder = orders.find((o) => o.id === orderId);
         const { error } = await client.rpc('submit_order_payment_proof', {
           p_order_id: orderId,
-          p_transaction_reference: transactionRef,
+          p_transaction_reference: transactionRef === 'MOMO-PROOF' ? null : transactionRef,
           p_storage_path: proofName,
           p_amount_rwf: amountRwf || targetOrder?.totalPrice || 0,
         });
@@ -2060,6 +2125,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         await loadOrders(currentUser);
       } catch (err) {
         console.warn('Payment proof RPC error:', err);
+        showToast(err instanceof Error ? `Payment proof failed: ${err.message}` : 'Payment proof failed. Please try again.', 'error');
+        return;
       }
     }
 
@@ -2075,7 +2142,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       )
     );
     setUploadPaymentProofModalOrder(null);
-    showToast('Payment proof uploaded! Awaiting merchant verification.');
+    showToast('Payment proof uploaded! Awaiting review.');
   };
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
@@ -2589,7 +2656,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const settleShopBalance = async (shopId: string, type: 'delivery_fees' | 'commission', amount: number, note?: string) => {
-    if (currentUser?.role !== 'admin') throw new Error('Only an admin can record settlements.');
     const { error } = await getSupabaseClient().rpc('record_shop_settlement', {
       p_shop_id: shopId, p_settlement_type: type, p_amount_rwf: Math.round(amount), p_reference_note: note || null
     });
@@ -2768,6 +2834,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       p_privacy_url: newRules.privacyUrl || null, p_refund_policy_url: newRules.refundPolicyUrl || null
     });
     if (error) throw error;
+    const { error: riderCommissionError } = await client.rpc('set_rider_commission_rate', {
+      p_commission_percent: newRules.riderCommissionPercent
+    });
+    if (riderCommissionError) throw riderCommissionError;
     setDeliveryRules(newRules);
     showToast('Platform settings saved.', 'success');
   };
@@ -2902,7 +2972,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
     await loadRiderWithdrawals();
-    showToast(`Withdrawal approved for ${withdrawal.riderName}. Transfer ${withdrawal.amount.toLocaleString()} RWF and record the actual transaction reference.`, 'success');
+    await loadMarketplaceCatalog(currentUser);
+    await loadRiderApplications(currentUser);
+    await loadAdminPersistentData(currentUser);
+    showToast(`Withdrawal approved for ${withdrawal.riderName}. Net payout: ${withdrawal.payoutAmount.toLocaleString()} RWF; commission: ${withdrawal.commissionAmount.toLocaleString()} RWF.`, 'success');
   };
 
   // Super Admin: Reject withdrawal
@@ -2918,6 +2991,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
     await loadRiderWithdrawals();
+    await loadRiderApplications(currentUser);
+    await loadAdminPersistentData(currentUser);
     showToast('Withdrawal request rejected. The funds remain in the rider wallet.', 'info');
   };
 
@@ -3099,6 +3174,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         updateUserProfile,
         riders,
         riderWithdrawals,
+        platformWallet,
         staffMembers,
         marketplaceAds,
         settlementRecords,

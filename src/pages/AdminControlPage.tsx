@@ -64,6 +64,7 @@ export const AdminControlPage: React.FC = () => {
     rejectPaymentProof,
     riders,
     riderWithdrawals,
+    platformWallet,
     staffMembers,
     marketplaceAds,
     settlementRecords,
@@ -203,6 +204,7 @@ export const AdminControlPage: React.FC = () => {
   const [baseFee, setBaseFee] = useState<string>(deliveryRules.deliveryBaseFee.toString());
   const [ratePerKm, setRatePerKm] = useState<string>(deliveryRules.ratePerKm.toString());
   const [ratePerKg, setRatePerKg] = useState<string>(deliveryRules.ratePerKg.toString());
+  const [riderCommissionRate, setRiderCommissionRate] = useState<string>(String(deliveryRules.riderCommissionPercent));
   const [supportPhone, setSupportPhone] = useState<string>(deliveryRules.supportPhone || '+250 788 999 000');
   const [supportWhatsapp, setSupportWhatsapp] = useState<string>(deliveryRules.supportWhatsapp || '+250 788 999 001');
   const [supportEmail, setSupportEmail] = useState<string>(deliveryRules.supportEmail || 'support@koramarket.rw');
@@ -220,6 +222,7 @@ export const AdminControlPage: React.FC = () => {
     baseFee !== String(deliveryRules.deliveryBaseFee) ||
     ratePerKm !== String(deliveryRules.ratePerKm) ||
     ratePerKg !== String(deliveryRules.ratePerKg) ||
+    riderCommissionRate !== String(deliveryRules.riderCommissionPercent) ||
     supportPhone !== (deliveryRules.supportPhone || '') ||
     supportWhatsapp !== (deliveryRules.supportWhatsapp || '') ||
     supportEmail !== (deliveryRules.supportEmail || '') ||
@@ -233,6 +236,7 @@ export const AdminControlPage: React.FC = () => {
     setBaseFee(String(deliveryRules.deliveryBaseFee));
     setRatePerKm(String(deliveryRules.ratePerKm));
     setRatePerKg(String(deliveryRules.ratePerKg));
+    setRiderCommissionRate(String(deliveryRules.riderCommissionPercent));
     setSupportPhone(deliveryRules.supportPhone || '');
     setSupportWhatsapp(deliveryRules.supportWhatsapp || '');
     setSupportEmail(deliveryRules.supportEmail || '');
@@ -250,6 +254,7 @@ export const AdminControlPage: React.FC = () => {
 
   useEffect(() => {
     setCommissionRate(String(deliveryRules.salesCommissionPercent));
+    setRiderCommissionRate(String(deliveryRules.riderCommissionPercent));
     setBaseFee(String(deliveryRules.deliveryBaseFee));
     setRatePerKm(String(deliveryRules.ratePerKm));
     setRatePerKg(String(deliveryRules.ratePerKg));
@@ -282,8 +287,8 @@ export const AdminControlPage: React.FC = () => {
   // Handle Save Commission Rules
   const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
-    const values = [commissionRate, baseFee, ratePerKm, ratePerKg].map(Number);
-    if (values.some((value) => !Number.isFinite(value) || value < 0) || values[0] > 100) {
+    const values = [commissionRate, baseFee, ratePerKm, ratePerKg, riderCommissionRate].map(Number);
+    if (values.some((value) => !Number.isFinite(value) || value < 0) || values[0] > 100 || values[4] >= 100) {
       showToast('Enter valid non-negative amounts and a commission between 0 and 100%.', 'error');
       return;
     }
@@ -291,6 +296,7 @@ export const AdminControlPage: React.FC = () => {
     try {
       await updateDeliveryRules({
         salesCommissionPercent: values[0],
+        riderCommissionPercent: values[4],
         deliveryBaseFee: values[1],
         ratePerKm: values[2],
         ratePerKg: values[3],
@@ -839,6 +845,24 @@ export const AdminControlPage: React.FC = () => {
                 </h2>
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-emerald-100 bg-white p-4 shadow-xs">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Rider funds wallet</div>
+                  <div className="mt-1 text-xl font-extrabold text-[#056B4E]">{platformWallet.riderFundsBalance.toLocaleString()} RWF</div>
+                  <div className="mt-1 text-[10px] text-gray-500">Shop remittances less paid and pending rider payouts ({platformWallet.pendingRiderPayouts.toLocaleString()} RWF pending)</div>
+                </div>
+                <div className="rounded-2xl border border-amber-100 bg-white p-4 shadow-xs">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Commission wallet</div>
+                  <div className="mt-1 text-xl font-extrabold text-amber-700">{platformWallet.commissionBalance.toLocaleString()} RWF</div>
+                  <div className="mt-1 text-[10px] text-gray-500">Rider withdrawal and shop commissions received</div>
+                </div>
+                <div className="rounded-2xl border border-blue-100 bg-white p-4 shadow-xs">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Rider payout activity</div>
+                  <div className="mt-1 text-sm font-extrabold text-slate-800">{platformWallet.riderPayoutsSent.toLocaleString()} RWF sent</div>
+                  <div className="mt-1 text-[10px] text-gray-500">Remittances in {platformWallet.riderRemittancesReceived.toLocaleString()} · Commissions {platformWallet.commissionsReceived.toLocaleString()} RWF</div>
+                </div>
+              </div>
+
               {/* Rider Sub-tabs */}
               <div className="flex items-center space-x-2 border-b border-gray-200 pb-3">
                 <button
@@ -1000,8 +1024,9 @@ export const AdminControlPage: React.FC = () => {
 
                           <div className="flex items-center space-x-3 self-start sm:self-center">
                             <div className="text-right">
-                              <div className="font-bold text-base text-[#056B4E]">{w.amount.toLocaleString()} RWF</div>
-                              <div className="text-[10px] text-gray-400">Net payout</div>
+                              <div className="font-bold text-base text-[#056B4E]">{w.payoutAmount.toLocaleString()} RWF</div>
+                              <div className="text-[10px] text-gray-500">Net payout · {w.amount.toLocaleString()} gross</div>
+                              <div className="text-[10px] text-amber-700">{w.commissionAmount.toLocaleString()} commission ({w.commissionRatePercent}%)</div>
                             </div>
 
                             {w.status === 'Pending' && (
@@ -1309,11 +1334,6 @@ export const AdminControlPage: React.FC = () => {
                                     <Phone className="w-3 h-3" />
                                     <span>{shop.phone}</span>
                                   </a>
-                                  {shop.momoCode && (
-                                    <div className="text-[10px] text-gray-400">
-                                      MoMo: <strong>{shop.momoCode}</strong>
-                                    </div>
-                                  )}
                                 </div>
                               </td>
 
@@ -2124,11 +2144,11 @@ export const AdminControlPage: React.FC = () => {
                       </div>
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">Commission and delivery fees</h3>
-                        <p className="text-[11px] text-slate-500">Default platform rates used when a shop has no custom commission.</p>
+                        <p className="text-[11px] text-slate-500">Shop rates and rider withdrawal commission defaults.</p>
                       </div>
                     </div>
                     <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[10px] font-bold text-orange-700 ring-1 ring-orange-200">
-                      4 pricing rules
+                      5 pricing rules
                     </span>
                   </div>
 
@@ -2164,6 +2184,20 @@ export const AdminControlPage: React.FC = () => {
                           <td className="px-4 py-3 text-right font-mono font-extrabold text-[#056B4E]">
                             {commissionRate || '0'}%
                           </td>
+                        </tr>
+
+                        <tr className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-slate-900">Rider withdrawal commission</td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">Deducted from the rider’s requested amount when the payout is approved. Default is 2%.</td>
+                          <td className="px-3 py-3">
+                            <div className="relative">
+                              <input type="number" step="0.01" min="0" max="99.99" value={riderCommissionRate}
+                                onChange={(e) => setRiderCommissionRate(e.target.value)}
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none" />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">%</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-extrabold text-[#056B4E]">{riderCommissionRate || '0'}%</td>
                         </tr>
 
                         <tr className="transition-colors hover:bg-emerald-50/30">
@@ -2488,7 +2522,7 @@ export const AdminControlPage: React.FC = () => {
             <div className="p-2.5 bg-blue-50/80 rounded-2xl border border-blue-200/60 flex items-center space-x-2 text-[11px] text-blue-900">
               <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
               <span>
-                <strong>Super Admin Policy:</strong> You can inspect status, audit MoMo proof, and assign/unassign riders. Core delivery fulfillment status is updated directly by the shop and dispatched rider.
+                <strong>Super Admin Policy:</strong> You can inspect status, review uploaded payment proof, and assign/unassign riders. Core delivery fulfillment status is updated directly by the shop and dispatched rider.
               </span>
             </div>
 
@@ -2669,7 +2703,7 @@ export const AdminControlPage: React.FC = () => {
                 <div>
                   <span className="text-gray-400 text-[10px] font-extrabold uppercase block">Payment Status</span>
                   <span className="font-bold text-gray-900 text-xs">
-                    {selectedOrderDetails.paymentStatus} via MTN MoMo
+                    {selectedOrderDetails.paymentStatus} with uploaded proof
                   </span>
                 </div>
                 {selectedOrderDetails.paymentProofUrl ? (
@@ -2918,7 +2952,10 @@ export const AdminControlPage: React.FC = () => {
                 />
               </div>
 
-              <p className="rounded-xl bg-amber-50 p-3 text-amber-900">Send the MoMo transfer using the rider’s number first. Then enter the real transaction reference above to approve and record the withdrawal.</p>
+              {(() => {
+                const request = riderWithdrawals.find((item) => item.id === selectedWithdrawalToApprove);
+                return request ? <p className="rounded-xl bg-amber-50 p-3 text-amber-900">Transfer <strong>{request.payoutAmount.toLocaleString()} RWF</strong> to the rider. Gross request: {request.amount.toLocaleString()} RWF; commission: {request.commissionAmount.toLocaleString()} RWF ({request.commissionRatePercent}%). Enter the real transaction reference after the transfer.</p> : null;
+              })()}
             </div>
 
             <button
@@ -3024,6 +3061,7 @@ export const AdminControlPage: React.FC = () => {
                     { id: 'orders', label: 'Orders & Dispatch' },
                     { id: 'riders', label: 'Riders & Payouts' },
                     { id: 'shops', label: 'Shops & Moderation' },
+                    { id: 'finance', label: 'Finance & Wallets' },
                     { id: 'ads', label: 'Ads & Banners' },
                     { id: 'staff', label: 'Staff Roster' },
                     { id: 'settings', label: 'Delivery Rules' }
@@ -3406,7 +3444,7 @@ export const AdminControlPage: React.FC = () => {
                 type="text"
                 value={settleNote}
                 onChange={(e) => setSettleNote(e.target.value)}
-                placeholder="e.g. Remitted via MTN MoMo bulk transfer Tx #982310"
+                placeholder="e.g. Remitted with uploaded proof bulk transfer Tx #982310"
                 className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:border-[#056B4E]"
               />
             </div>
@@ -3483,8 +3521,8 @@ export const AdminControlPage: React.FC = () => {
                 <div className="font-extrabold text-gray-900 mt-0.5">{selectedShopForDocs.location}</div>
               </div>
               <div className="p-3 bg-gray-50 rounded-2xl">
-                <span className="text-[10px] font-bold text-gray-400 uppercase">MoMo Pay Code</span>
-                <div className="font-mono font-extrabold text-gray-900 mt-0.5">Private payout details</div>
+                <span className="text-[10px] font-bold text-gray-400 uppercase">Payment setup</span>
+                <div className="font-extrabold text-gray-900 mt-0.5">Receipt proof required</div>
               </div>
               <div className="p-3 bg-gray-50 rounded-2xl">
                 <span className="text-[10px] font-bold text-gray-400 uppercase">Initial Items Count</span>
@@ -3791,6 +3829,7 @@ export const AdminControlPage: React.FC = () => {
                   { id: 'orders', label: 'Orders & Dispatch' },
                   { id: 'riders', label: 'Riders & Payouts' },
                   { id: 'shops', label: 'Shops & Moderation' },
+                  { id: 'finance', label: 'Finance & Wallets' },
                   { id: 'ads', label: 'Ads & Banners' },
                   { id: 'staff', label: 'Staff Roster' },
                   { id: 'settings', label: 'Delivery Rules' }

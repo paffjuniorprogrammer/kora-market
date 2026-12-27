@@ -25,6 +25,7 @@ export const INITIAL_SHOP_NOTIFICATIONS: ShopNotification[] = [];
 
 export const DEFAULT_DELIVERY_CONFIG: DeliveryRuleConfig = {
   salesCommissionPercent: 5.0,
+  riderCommissionPercent: 2.0,
   deliveryBaseFee: 1500,
   ratePerKm: 350,
   ratePerKg: 150,

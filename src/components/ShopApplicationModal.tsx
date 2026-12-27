@@ -43,8 +43,6 @@ export const ShopApplicationModal: React.FC = () => {
   const [shopLocationMessage, setShopLocationMessage] = useState('');
   const businessSearchRef = useRef<HTMLInputElement>(null);
   const googleAutocompleteRef = useRef<any>(null);
-  const [momoMerchantCode, setMomoMerchantCode] = useState('');
-  const [momoAccountName, setMomoAccountName] = useState('');
   const [documents, setDocuments] = useState<Partial<Record<ShopDocumentType, File | null>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -150,8 +148,6 @@ export const ShopApplicationModal: React.FC = () => {
         cell,
         street,
         landmark: '',
-        momoMerchantCode,
-        momoAccountName,
         gpsCoordinates: shopGpsCoordinates,
         documents: applicationDocuments
       });
@@ -402,23 +398,6 @@ export const ShopApplicationModal: React.FC = () => {
                 <label className="text-xs font-semibold text-gray-700">
                   Street / address
                   <input className={`${fieldClass} mt-1`} required value={street} onChange={(event) => setStreet(event.target.value)} />
-                </label>
-              </div>
-            </div>
-
-            <div>
-              <h2 className="text-sm font-bold text-gray-900">MoMo Pay merchant details</h2>
-              <p className="mt-1 text-xs text-gray-500">
-                Enter the verified shop payment code and account name. They will be shown with the amount due for this shop at checkout.
-              </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="text-xs font-semibold text-gray-700">
-                  MoMo Pay code
-                  <input className={`${fieldClass} mt-1`} required value={momoMerchantCode} onChange={(event) => setMomoMerchantCode(event.target.value)} />
-                </label>
-                <label className="text-xs font-semibold text-gray-700">
-                  Registered account name
-                  <input className={`${fieldClass} mt-1`} required value={momoAccountName} onChange={(event) => setMomoAccountName(event.target.value)} />
                 </label>
               </div>
             </div>

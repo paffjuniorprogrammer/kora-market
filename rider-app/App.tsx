@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps, ErrorInfo, ReactNode } from 'react';
 import {
+  AppState,
   ActivityIndicator,
   Alert,
   FlatList,
@@ -31,6 +32,9 @@ type LedgerRow = { id: string; direction: string; amount_rwf: number; descriptio
 type WithdrawalRow = {
   id: string;
   amount_rwf: number;
+  commission_percent: number;
+  commission_amount_rwf: number;
+  payout_amount_rwf: number;
   status: string;
   requested_at: string;
   admin_note: string | null;
@@ -45,6 +49,7 @@ const BG = '#F8FAF9';
 const BORDER = '#E2E8F0';
 const INK = '#0F172A';
 const MUTED = '#64748B';
+const RIDER_EXPO_PROJECT_ID = '89694ddc-3f27-4c07-96ea-7c4f2f32e3b1';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -105,6 +110,7 @@ function RiderApp() {
   const [tab, setTab] = useState<'deliveries' | 'wallet' | 'profile'>('deliveries');
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [earnings, setEarnings] = useState(0);
+  const [withdrawalCommissionPercent, setWithdrawalCommissionPercent] = useState(2);
   const [walletReadyFor, setWalletReadyFor] = useState<string | null>(null);
   const lastWalletBalance = useRef<{ userId: string; value: number } | null>(null);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
@@ -118,6 +124,7 @@ function RiderApp() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [offerDialogId, setOfferDialogId] = useState<string | null>(null);
   const [expandedOfferItems, setExpandedOfferItems] = useState(false);
+  const refreshInFlight = useRef(false);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -132,9 +139,21 @@ function RiderApp() {
 
   useEffect(() => {
     if (!sessionUser) return;
-    void Notifications.getPermissionsAsync()
-      .then((permission) => permission.granted ? permission : Notifications.requestPermissionsAsync())
-      .catch((error) => setMessage(`Order alerts are disabled: ${readableError(error)}`));
+    let cancelled = false;
+    void (async () => {
+      try {
+        let permission = await Notifications.getPermissionsAsync();
+        if (!permission.granted) permission = await Notifications.requestPermissionsAsync();
+        if (!permission.granted || Platform.OS === 'web') return;
+        const pushToken = await Notifications.getExpoPushTokenAsync({ projectId: RIDER_EXPO_PROJECT_ID });
+        if (cancelled || !pushToken.data) return;
+        const { error } = await supabase.rpc('register_rider_push_token', { p_token: pushToken.data });
+        if (error && !cancelled) setMessage(`Push alerts could not be registered: ${error.message}`);
+      } catch (error) {
+        if (!cancelled) setMessage(`Push alerts could not be enabled: ${readableError(error)}`);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [sessionUser?.id]);
 
   useEffect(() => {
@@ -151,21 +170,18 @@ function RiderApp() {
     return () => clearInterval(interval);
   }, [hasTimedOffer]);
 
-  const incomingOffer = orders.find((order) => Boolean(order.offer_expires_at) && ['accepted', 'preparing'].includes(order.status));
+  const visibleOrders = orders.filter((order) => !order.offer_expires_at || new Date(order.offer_expires_at).getTime() > nowMs);
+  const incomingOffer = visibleOrders.find((order) => Boolean(order.offer_expires_at) && ['received', 'accepted', 'preparing'].includes(order.status));
+  useEffect(() => {
+    if (offerDialogId && !orders.some((order) => order.id === offerDialogId)) {
+      setOfferDialogId(null);
+    }
+  }, [offerDialogId, orders]);
   useEffect(() => {
     if (!incomingOffer) return;
     setOfferDialogId(incomingOffer.id);
     setExpandedOfferItems(false);
     Vibration.vibrate([0, 250, 160, 250]);
-    void Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'New delivery offer',
-        body: `${incomingOffer.shop_name || 'Shop'} · ${Number(incomingOffer.delivery_fee_rwf).toLocaleString()} RWF delivery fee`,
-        sound: 'default',
-        data: { orderId: incomingOffer.id },
-      },
-      trigger: null,
-    });
   }, [incomingOffer?.id]);
 
   const load = useCallback(async (userId: string) => {
@@ -207,7 +223,7 @@ function RiderApp() {
     );
     if (merged.length) {
       const shopIds = [...new Set(merged.map((o: any) => o.shop_id))];
-      const { data: shops, error: shopError } = await supabase.from('shops').select('id,name,phone,street,cell,sector,district,province,landmark').in('id', shopIds);
+      const { data: shops, error: shopError } = await supabase.from('shops').select('id,name,phone,street,cell,sector,district,province,landmark,latitude,longitude').in('id', shopIds);
       if (shopError) throw shopError;
       setOrders(
         merged.map((order: any) => {
@@ -215,20 +231,23 @@ function RiderApp() {
           const shopAddress = [shop?.street, shop?.landmark, shop?.cell, shop?.sector, shop?.district, shop?.province]
             .filter((part) => typeof part === 'string' && part.trim())
             .join(', ');
-          return { ...order, shop_name: shop?.name || 'Shop', shop_phone: shop?.phone || '', shop_address: shopAddress };
+          return { ...order, shop_name: shop?.name || 'Shop', shop_phone: shop?.phone || '', shop_address: shopAddress,
+            shop_latitude: shop?.latitude == null ? null : Number(shop.latitude),
+            shop_longitude: shop?.longitude == null ? null : Number(shop.longitude) };
         })
       );
     } else {
       setOrders([]);
     }
 
-    const [ledgerResult, withdrawalResult, completedResult, reviewResult] = await Promise.all([
+    const [ledgerResult, withdrawalResult, completedResult, reviewResult, settingsResult] = await Promise.all([
       supabase.from('rider_wallet_transactions').select('id,amount_rwf,direction,description,created_at').eq('rider_id', userId).order('created_at', { ascending: false }),
-      supabase.from('rider_withdrawal_requests').select('id,amount_rwf,status,requested_at,admin_note,transaction_reference').eq('rider_id', userId).order('requested_at', { ascending: false }),
+      supabase.from('rider_withdrawal_requests').select('id,amount_rwf,commission_percent,commission_amount_rwf,payout_amount_rwf,status,requested_at,admin_note,transaction_reference').eq('rider_id', userId).order('requested_at', { ascending: false }),
       supabase.from('orders').select('id', { count: 'exact', head: true }).eq('rider_id', userId).eq('status', 'delivered'),
       supabase.from('orders').select('rider_rating').eq('rider_id', userId).not('rider_rating', 'is', null),
+      supabase.from('platform_settings').select('rider_commission_percent').eq('singleton', true).single(),
     ]);
-    const accountError = ledgerResult.error || withdrawalResult.error || completedResult.error || reviewResult.error;
+    const accountError = ledgerResult.error || withdrawalResult.error || completedResult.error || reviewResult.error || settingsResult.error;
     if (accountError) {
       throw new Error(`Rider account data could not load: ${accountError.message}. Confirm the rider database migration is applied.`);
     }
@@ -237,6 +256,7 @@ function RiderApp() {
     const reviews = reviewResult.data;
     setLedger((ledgerRows || []) as LedgerRow[]);
     setWithdrawals((withdrawalRows || []) as WithdrawalRow[]);
+    setWithdrawalCommissionPercent(Number(settingsResult.data.rider_commission_percent));
     const earned = (ledgerRows || []).reduce(
       (sum, row) => sum + (row.direction === 'credit' ? Number(row.amount_rwf) : -Number(row.amount_rwf)),
       0
@@ -326,6 +346,8 @@ function RiderApp() {
 
   const refreshData = useCallback(
     async (userId: string, showSpinner = false) => {
+      if (refreshInFlight.current) return;
+      refreshInFlight.current = true;
       if (showSpinner) setRefreshing(true);
       try {
         const { error } = await supabase.rpc('refresh_rider_order_offers');
@@ -334,11 +356,23 @@ function RiderApp() {
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Unable to refresh rider orders.');
       } finally {
+        refreshInFlight.current = false;
         if (showSpinner) setRefreshing(false);
       }
     },
     [load]
   );
+
+  const expiredOfferKey = orders
+    .filter((order) => order.offer_expires_at && new Date(order.offer_expires_at).getTime() <= nowMs)
+    .map((order) => `${order.id}:${order.offer_expires_at}`)
+    .join('|');
+  const lastExpiredOfferKey = useRef('');
+  useEffect(() => {
+    if (!sessionUser || !expiredOfferKey || expiredOfferKey === lastExpiredOfferKey.current) return;
+    lastExpiredOfferKey.current = expiredOfferKey;
+    void refreshData(sessionUser.id);
+  }, [expiredOfferKey, sessionUser?.id, refreshData]);
 
   useEffect(() => {
     if (!sessionUser) return;
@@ -351,11 +385,23 @@ function RiderApp() {
       .channel(`rider-${sessionUser.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rider_order_offers', filter: `rider_id=eq.${sessionUser.id}` }, refresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `rider_id=eq.${sessionUser.id}` }, refresh)
-      .subscribe();
+      .subscribe((status) => {
+        if (!alive) return;
+        if (status === 'SUBSCRIBED') {
+          setMessage((current) => current.startsWith('Live order connection interrupted') ? '' : current);
+          void refreshData(sessionUser.id, false);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setMessage('Live order connection interrupted. Orders will keep refreshing while it reconnects…');
+        }
+      });
     const timer = setInterval(refresh, 5000);
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
     return () => {
       alive = false;
       clearInterval(timer);
+      appState.remove();
       void supabase.removeChannel(channel);
     };
   }, [sessionUser, refreshData]);
@@ -507,7 +553,11 @@ function RiderApp() {
         accept ? 'accept_rider_order_offer' : 'decline_rider_order_offer',
         { p_order_id: order.id }
       );
-      if (error) setMessage(error.message);
+      if (error) {
+        const expired = /expired|no longer available|already been assigned/i.test(error.message);
+        setMessage(expired ? 'That offer is no longer available. Checking for the next delivery…' : error.message);
+        await refreshData(sessionUser.id);
+      }
       else {
         if (accept) setOfferDialogId(null);
         await load(sessionUser.id);
@@ -541,6 +591,10 @@ function RiderApp() {
       setWithdrawing(false);
     }
   };
+
+  const requestedGrossAmount = Number(withdrawAmount) || 0;
+  const requestedCommissionAmount = Math.round(requestedGrossAmount * withdrawalCommissionPercent / 100);
+  const requestedPayoutAmount = Math.max(0, requestedGrossAmount - requestedCommissionAmount);
 
   const advanceOrder = async (order: RiderOrder, status: 'picked_up' | 'delivered') => {
     if (!sessionUser || busyOrderId) return;
@@ -651,21 +705,21 @@ function RiderApp() {
         </View>
 
         <View style={styles.topActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${orders.length} delivery notifications`} onPress={() => setOfferDialogId(incomingOffer?.id || orders[0]?.id || null)} style={styles.notificationButton}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${visibleOrders.length} delivery notifications`} onPress={() => setOfferDialogId(incomingOffer?.id || visibleOrders[0]?.id || null)} style={styles.notificationButton}>
             <RiderIcon ready={iconsReady} name="notifications-outline" size={22} color={BRAND} />
-            {orders.length > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{orders.length > 9 ? '9+' : orders.length}</Text></View> : null}
+            {visibleOrders.length > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{visibleOrders.length > 9 ? '9+' : visibleOrders.length}</Text></View> : null}
           </Pressable>
           <View style={styles.availability}>
           <Text style={[styles.availabilityText, !active && styles.availabilityTextOff]}>
-            {changingAvailability ? '…' : active ? 'ON' : 'OFF'}
+          {changingAvailability ? 'Updating' : active ? 'ON' : 'OFF'}
           </Text>
-          <Switch
+          {changingAvailability ? <ActivityIndicator size="small" color={BRAND} /> : <Switch
             disabled={changingAvailability}
             value={active}
             onValueChange={toggleAvailability}
             trackColor={{ false: '#CBD5E1', true: '#34D399' }}
             thumbColor="#FFFFFF"
-          />
+          />}
           </View>
         </View>
       </View>
@@ -698,10 +752,10 @@ function RiderApp() {
       {/* TAB 1: DELIVERIES */}
       {tab === 'deliveries' ? (
         <View style={styles.deliveryScreen}>
-          <RiderMap coords={coords} orders={orders} />
+          <RiderMap coords={coords} orders={visibleOrders} />
           <FlatList
             style={styles.deliveryListOverlay}
-            data={orders}
+            data={visibleOrders}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.list}
             refreshControl={
@@ -716,7 +770,7 @@ function RiderApp() {
               <View style={styles.listHeading}>
                 <Text style={styles.section}>Deliveries</Text>
                 <View style={styles.countPill}>
-                  <Text style={styles.countPillText}>{orders.length}</Text>
+                  <Text style={styles.countPillText}>{visibleOrders.length}</Text>
                 </View>
               </View>
             }
@@ -734,7 +788,7 @@ function RiderApp() {
               </View>
             }
             renderItem={({ item }) => {
-              const isOffer = ['accepted', 'preparing'].includes(item.status);
+              const isOffer = Boolean(item.offer_expires_at);
               const isBusy = busyOrderId === item.id;
               const countdown = isOffer ? formatCountdown(item.offer_expires_at, nowMs) : null;
 
@@ -869,9 +923,9 @@ function RiderApp() {
       <Modal transparent visible={Boolean(offerDialogId)} animationType="fade" onRequestClose={() => setOfferDialogId(null)}>
         <Pressable style={styles.offerBackdrop} onPress={() => setOfferDialogId(null)}>
           {(() => {
-            const offer = orders.find((order) => order.id === offerDialogId);
+            const offer = visibleOrders.find((order) => order.id === offerDialogId);
             if (!offer) return <View />;
-            const isIncoming = Boolean(offer.offer_expires_at) && ['accepted', 'preparing'].includes(offer.status);
+            const isIncoming = Boolean(offer.offer_expires_at);
             const countdown = formatCountdown(offer.offer_expires_at, nowMs);
             return (
               <Pressable style={styles.offerDialog} onPress={(event) => event.stopPropagation()}>
@@ -940,6 +994,15 @@ function RiderApp() {
               onChangeText={setWithdrawAmount}
               editable={!withdrawing}
             />
+            {requestedGrossAmount > 0 ? (
+              <View style={styles.withdrawalBreakdown}>
+                <Text style={styles.withdrawalBreakdownText}>Requested: {requestedGrossAmount.toLocaleString()} RWF</Text>
+                <Text style={styles.withdrawalBreakdownText}>Commission ({withdrawalCommissionPercent}%): −{requestedCommissionAmount.toLocaleString()} RWF</Text>
+                <Text style={styles.withdrawalNet}>You receive: {requestedPayoutAmount.toLocaleString()} RWF</Text>
+              </View>
+            ) : (
+              <Text style={styles.walletHint}>Withdrawal commission: {withdrawalCommissionPercent}%</Text>
+            )}
             <Pressable
               disabled={withdrawing || !withdrawAmount.trim()}
               style={[styles.primaryButton, styles.walletButton, (withdrawing || !withdrawAmount.trim()) && styles.buttonDisabled]}
@@ -961,7 +1024,7 @@ function RiderApp() {
             withdrawals.map((row) => (
               <View key={row.id} style={styles.historyCard}>
                 <View style={styles.orderHeader}>
-                  <Text style={styles.cardTitle}>{Number(row.amount_rwf).toLocaleString()} RWF</Text>
+                  <Text style={styles.cardTitle}>{Number(row.payout_amount_rwf ?? row.amount_rwf).toLocaleString()} RWF payout</Text>
                   <Text
                     style={[
                       styles.statusPill,
@@ -976,6 +1039,7 @@ function RiderApp() {
                   </Text>
                 </View>
                 <Text style={styles.detailSub}>{new Date(row.requested_at).toLocaleString()}</Text>
+                <Text style={styles.detailSub}>Gross: {Number(row.amount_rwf).toLocaleString()} RWF · Commission ({Number(row.commission_percent || 0)}%): {Number(row.commission_amount_rwf || 0).toLocaleString()} RWF</Text>
                 {row.admin_note ? <Text style={styles.detailSub}>Note: {row.admin_note}</Text> : null}
                 {row.transaction_reference ? <Text style={styles.detailSub}>Ref: {row.transaction_reference}</Text> : null}
               </View>
@@ -1198,6 +1262,10 @@ const styles = StyleSheet.create({
   flexButton: { flex: 1 },
   loginButton: { marginTop: 8 },
   walletButton: { backgroundColor: '#FFFFFF' },
+  walletHint: { color: '#A7F3D0', fontSize: 11 },
+  withdrawalBreakdown: { borderRadius: 10, padding: 10, backgroundColor: 'rgba(255,255,255,0.1)', gap: 4 },
+  withdrawalBreakdownText: { color: '#D1FAE5', fontSize: 11 },
+  withdrawalNet: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', marginTop: 2 },
   buttonDisabled: { opacity: 0.55 },
   primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   approvalHint: { color: MUTED, textAlign: 'center', fontSize: 12, lineHeight: 18, marginTop: 6 },

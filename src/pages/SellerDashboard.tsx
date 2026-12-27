@@ -65,6 +65,7 @@ export const SellerDashboard: React.FC = () => {
   const { 
     products, 
     orders, 
+    deliveryRules,
     wholesaleAccounts, 
     markOrderPaid,
     rejectPaymentProof,
@@ -187,9 +188,6 @@ export const SellerDashboard: React.FC = () => {
   const [settingsOpenTime, setSettingsOpenTime] = useState(currentShop?.openTime || '07:00');
   const [settingsCloseTime, setSettingsCloseTime] = useState(currentShop?.closeTime || '21:00');
   const [settingsIsOpen, setSettingsIsOpen] = useState(currentShop?.isOpen ?? true);
-  const [settingsMomoCode, setSettingsMomoCode] = useState(currentShop?.momoCode || '');
-  const [settingsMomoName, setSettingsMomoName] = useState(currentShop?.momoName || '');
-  const [settingsMomoPhone, setSettingsMomoPhone] = useState(currentShop?.momoPhone || '');
   const [settingsTagline, setSettingsTagline] = useState(currentShop?.tagline || '');
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [settingsImagePreview, setSettingsImagePreview] = useState<{ src: string; title: string } | null>(null);
@@ -201,9 +199,6 @@ export const SellerDashboard: React.FC = () => {
       settingsOpenTime !== (currentShop.openTime || '07:00') ||
       settingsCloseTime !== (currentShop.closeTime || '21:00') ||
       settingsIsOpen !== (currentShop.isOpen ?? true) ||
-      settingsMomoCode !== (currentShop.momoCode || '') ||
-      settingsMomoName !== (currentShop.momoName || '') ||
-      settingsMomoPhone !== (currentShop.momoPhone || '') ||
       settingsTagline !== (currentShop.tagline || '')
     )
   );
@@ -215,14 +210,10 @@ export const SellerDashboard: React.FC = () => {
     setSettingsOpenTime(currentShop.openTime || '07:00');
     setSettingsCloseTime(currentShop.closeTime || '21:00');
     setSettingsIsOpen(currentShop.isOpen ?? true);
-    setSettingsMomoCode(currentShop.momoCode || '');
-    setSettingsMomoName(currentShop.momoName || '');
-    setSettingsMomoPhone(currentShop.momoPhone || '');
     setSettingsTagline(currentShop.tagline || '');
   };
 
   const configuredImagesCount = [settingsBannerImage.trim(), settingsLogoImage.trim()].filter(Boolean).length;
-  const configuredMomoCount = [settingsMomoCode.trim(), settingsMomoName.trim()].filter(Boolean).length;
 
   useEffect(() => {
     if (!currentShop) return;
@@ -231,9 +222,6 @@ export const SellerDashboard: React.FC = () => {
     setSettingsOpenTime(currentShop.openTime || '07:00');
     setSettingsCloseTime(currentShop.closeTime || '21:00');
     setSettingsIsOpen(currentShop.isOpen ?? true);
-    setSettingsMomoCode(currentShop.momoCode || '');
-    setSettingsMomoName(currentShop.momoName || '');
-    setSettingsMomoPhone(currentShop.momoPhone || '');
     setSettingsTagline(currentShop.tagline || '');
   }, [
     currentShop?.id,
@@ -242,9 +230,6 @@ export const SellerDashboard: React.FC = () => {
     currentShop?.openTime,
     currentShop?.closeTime,
     currentShop?.isOpen,
-    currentShop?.momoCode,
-    currentShop?.momoName,
-    currentShop?.momoPhone,
     currentShop?.tagline
   ]);
 
@@ -258,17 +243,17 @@ export const SellerDashboard: React.FC = () => {
   const activeDeliveryOrders = sellerOrders.filter((o) => o.status === 'Rider assigned' || o.status === 'Picked up');
 
   // Total Completed Shop Order Sales (Items Subtotal)
-  const completedSalesAmount = completedOrders.reduce((sum, ord) => sum + ord.itemsSubtotal, 0);
+  const completedSalesAmount = currentShop?.totalEarnings ?? completedOrders.reduce((sum, ord) => sum + ord.itemsSubtotal, 0);
 
   // Amount added as rider amount who completed their orders
-  const completedRiderDeliveryAmount = completedOrders.reduce((sum, ord) => sum + ord.deliveryFee, 0);
+  const completedRiderDeliveryAmount = currentShop?.unremittedDeliveryFees ?? completedOrders.reduce((sum, ord) => sum + ord.deliveryFee, 0);
 
   // Commission depends on sales (5% platform commission)
-  const commissionRatePercent = 5.0;
-  const platformCommissionAmount = Math.round(completedSalesAmount * (commissionRatePercent / 100));
+  const commissionRatePercent = currentShop?.commissionRate ?? deliveryRules.salesCommissionPercent;
+  const platformCommissionAmount = currentShop?.unpaidCommission ?? Math.round(completedSalesAmount * (commissionRatePercent / 100));
 
   // Net shop earnings
-  const netShopEarnings = completedSalesAmount - platformCommissionAmount;
+  const netShopEarnings = completedSalesAmount - platformCommissionAmount - completedRiderDeliveryAmount;
 
   // Recent completed orders (at least 3)
   const recentCompletedOrders = completedOrders.slice(0, 5);
@@ -381,9 +366,6 @@ export const SellerDashboard: React.FC = () => {
         closeTime: settingsCloseTime,
         openHours: `${settingsOpenTime} - ${settingsCloseTime}`,
         isOpen: settingsIsOpen,
-        momoCode: settingsMomoCode,
-        momoName: settingsMomoName,
-        momoPhone: settingsMomoPhone,
         tagline: settingsTagline
       });
     } catch (error) {
@@ -717,7 +699,7 @@ export const SellerDashboard: React.FC = () => {
                     {netShopEarnings.toLocaleString()} RWF
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-teal-100 truncate">
-                    MoMo settlement balance
+                    Settlement balance
                   </p>
                 </div>
               </div>
@@ -809,7 +791,7 @@ export const SellerDashboard: React.FC = () => {
                           </td>
                           <td className="py-3 px-3">
                             <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                              Paid (MoMo)
+                              Paid
                             </span>
                           </td>
                           <td className="py-3 px-3 text-right">
@@ -1242,7 +1224,7 @@ export const SellerDashboard: React.FC = () => {
                         onClick={() => recordWholesaleRepayment(acc.id, 50000)}
                         className="bg-[#056B4E] hover:bg-[#03523B] text-white px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
                       >
-                        + Record 50,000 RWF MoMo Payment
+                        + Record 50,000 RWF Payment
                       </button>
                     </div>
                   </div>
@@ -1252,7 +1234,7 @@ export const SellerDashboard: React.FC = () => {
           )}
 
           {/* ========================================================
-              TAB 5: SHOP SETTINGS & MOMO PAY
+              TAB 5: SHOP SETTINGS
              ======================================================== */}
           {activeTab === 'settings' && (
             <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-150">
@@ -1275,7 +1257,7 @@ export const SellerDashboard: React.FC = () => {
                     Shop settings
                   </h2>
                   <p className="max-w-2xl text-xs leading-relaxed text-slate-500">
-                    Manage storefront images, opening hours, and MTN MoMo payment details in organized tables.
+                    Manage storefront images and opening hours in organized tables.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-bold">
                     <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
@@ -1292,11 +1274,6 @@ export const SellerDashboard: React.FC = () => {
                       configuredImagesCount === 2 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
                     }`}>
                       Images: {configuredImagesCount}/2
-                    </span>
-                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
-                      configuredMomoCount === 2 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
-                    }`}>
-                      MoMo: {configuredMomoCount === 2 ? 'Ready' : 'Setup needed'}
                     </span>
                   </div>
                 </div>
@@ -1662,106 +1639,6 @@ export const SellerDashboard: React.FC = () => {
                               settingsIsOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                             }`}>
                               {settingsIsOpen ? 'Live' : 'Paused'}
-                            </span>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Table 3: MTN MoMo Pay Settings */}
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-orange-50 text-[#F06522]">
-                        <CreditCard className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">MTN MoMo Pay merchant details</h3>
-                        <p className="text-[11px] text-slate-500">Shown to customers at checkout so payments go directly to your shop account.</p>
-                      </div>
-                    </div>
-                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                      configuredMomoCount === 2 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {configuredMomoCount === 2 ? 'Ready for payments' : 'Complete required fields'}
-                    </span>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[640px] text-left text-xs">
-                      <thead className="bg-gradient-to-r from-[#0A2E23] to-[#056B4E] text-[10px] font-bold uppercase tracking-wider text-white">
-                        <tr>
-                          <th className="w-52 px-4 py-2.5">Payment field</th>
-                          <th className="px-3 py-2.5">Purpose</th>
-                          <th className="w-72 px-3 py-2.5">Value / edit</th>
-                          <th className="w-28 px-4 py-2.5 text-center">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        <tr className="transition-colors hover:bg-emerald-50/30">
-                          <td className="px-4 py-3 font-bold text-slate-900">MoMo Pay code</td>
-                          <td className="px-3 py-3 text-[11px] text-slate-500">Code customers dial to complete checkout</td>
-                          <td className="px-3 py-3">
-                            <input
-                              type="text"
-                              value={settingsMomoCode}
-                              onChange={(e) => setSettingsMomoCode(e.target.value)}
-                              placeholder="MoMo Pay code"
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-extrabold text-[#056B4E] focus:border-[#056B4E] focus:bg-white focus:outline-none"
-                            />
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                              settingsMomoCode.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {settingsMomoCode.trim() ? 'Configured' : 'Required'}
-                            </span>
-                          </td>
-                        </tr>
-
-                        <tr className="transition-colors hover:bg-emerald-50/30">
-                          <td className="px-4 py-3 font-bold text-slate-900">Account name on MoMo</td>
-                          <td className="px-3 py-3 text-[11px] text-slate-500">Registered merchant name customers verify</td>
-                          <td className="px-3 py-3">
-                            <input
-                              type="text"
-                              value={settingsMomoName}
-                              onChange={(e) => setSettingsMomoName(e.target.value)}
-                              placeholder="Registered merchant account name"
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
-                            />
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                              settingsMomoName.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {settingsMomoName.trim() ? 'Configured' : 'Required'}
-                            </span>
-                          </td>
-                        </tr>
-
-                        <tr className="transition-colors hover:bg-emerald-50/30">
-                          <td className="px-4 py-3 font-bold text-slate-900">Notification phone (SMS)</td>
-                          <td className="px-3 py-3 text-[11px] text-slate-500">Phone receiving payment confirmation alerts</td>
-                          <td className="px-3 py-3">
-                            <div className="relative">
-                              <Phone className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                              <input
-                                type="tel"
-                                value={settingsMomoPhone}
-                                onChange={(e) => setSettingsMomoPhone(e.target.value)}
-                                placeholder="+250 788 123 456"
-                                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-semibold text-slate-800 focus:border-[#056B4E] focus:bg-white focus:outline-none"
-                              />
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                              settingsMomoPhone.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
-                            }`}>
-                              {settingsMomoPhone.trim() ? 'Set' : 'Optional'}
                             </span>
                           </td>
                         </tr>
@@ -2314,7 +2191,7 @@ export const SellerDashboard: React.FC = () => {
             {/* Clickable Payment Proof Box */}
             <div className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50/50 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-amber-800 uppercase text-[10px] tracking-wider">MoMo Payment Proof</span>
+                <span className="font-bold text-amber-800 uppercase text-[10px] tracking-wider">Payment Proof</span>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   selectedOrderDetails.paymentStatus === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                 }`}>
@@ -2536,8 +2413,8 @@ export const SellerDashboard: React.FC = () => {
           >
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
               <div>
-                <h4 className="text-sm font-bold text-gray-900">MoMo Payment Receipt Screenshot</h4>
-                <p className="text-[11px] text-gray-500">Verified Mobile Money transfer proof</p>
+                <h4 className="text-sm font-bold text-gray-900">Payment Receipt Screenshot</h4>
+                <p className="text-[11px] text-gray-500">Uploaded payment receipt proof</p>
               </div>
               <button
                 onClick={() => setPreviewProofModalUrl(null)}
@@ -2558,7 +2435,7 @@ export const SellerDashboard: React.FC = () => {
             <div className="p-3 bg-[#EAF8F2] rounded-2xl text-xs space-y-1">
               <div className="flex justify-between font-bold text-gray-800">
                 <span>Payment Mode:</span>
-                <span className="text-[#056B4E]">MTN MoMo Rwanda</span>
+                <span className="text-[#056B4E]">Payment receipt</span>
               </div>
               <div className="flex justify-between text-gray-600 text-[11px]">
                 <span>Status:</span>

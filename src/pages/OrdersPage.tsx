@@ -13,15 +13,12 @@ import {
   Bike,
   Star,
   X,
-  AlertTriangle,
-  Copy,
   Check,
+  AlertTriangle,
   Navigation,
   UploadCloud,
   PackageCheck,
-  CreditCard,
   Smartphone,
-  PhoneCall,
   Download
 } from 'lucide-react';
 import type { OrderStatus, Order } from '../types';
@@ -64,7 +61,6 @@ export const OrdersPage: React.FC = () => {
   const [ratingComment, setRatingComment] = useState<string>('');
 
   // Call rider state
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [clockNow, setClockNow] = useState(Date.now());
   const [isDownloadingRiderApp, setIsDownloadingRiderApp] = useState(false);
 
@@ -77,8 +73,6 @@ export const OrdersPage: React.FC = () => {
   const [profName, setProfName] = useState(currentUser?.name || '');
   const [profPhone, setProfPhone] = useState(currentUser?.phone || '');
   const [profEmail, setProfEmail] = useState(currentUser?.email || '');
-  const [profMomoNumber, setProfMomoNumber] = useState(currentUser?.momoNumber || currentUser?.phone || '');
-  const [profMomoName, setProfMomoName] = useState(currentUser?.momoName || '');
   const [profAddress, setProfAddress] = useState(currentUser?.gpsAddress || '');
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [gpsCoordinates, setGpsCoordinates] = useState<{ lat: number; lng: number } | null>(
@@ -99,16 +93,12 @@ export const OrdersPage: React.FC = () => {
       setProfName(currentUser.name || '');
       setProfPhone(currentUser.phone || '');
       setProfEmail(currentUser.email || '');
-      setProfMomoNumber(currentUser.momoNumber || currentUser.phone || '');
-      setProfMomoName(currentUser.momoName || '');
       setProfAddress(currentUser.gpsAddress || '');
       setGpsCoordinates(currentUser.gpsCoords || null);
     } else {
       setProfName('');
       setProfPhone('');
       setProfEmail('');
-      setProfMomoNumber('');
-      setProfMomoName('');
       setProfAddress('');
       setGpsCoordinates(null);
     }
@@ -129,13 +119,6 @@ export const OrdersPage: React.FC = () => {
 
   const getStepIndex = (status: OrderStatus) => {
     return orderSteps.indexOf(status);
-  };
-
-  const handleCopyCode = (code: string, dialString: string) => {
-    navigator.clipboard?.writeText(code);
-    setCopiedCode(code);
-    showToast(`MoMo code ${code} copied! Dial: ${dialString}`);
-    setTimeout(() => setCopiedCode(null), 3000);
   };
 
   const handleDownloadRiderApp = async () => {
@@ -187,9 +170,7 @@ export const OrdersPage: React.FC = () => {
       name: profName,
       phone: profPhone,
       email: profEmail,
-      momoNumber: profMomoNumber,
-      momoName: profMomoName,
-      gpsAddress: profAddress,
+            gpsAddress: profAddress,
       gpsCoords: gpsCoordinates || undefined
     });
   };
@@ -365,9 +346,6 @@ export const OrdersPage: React.FC = () => {
                   ) : (
                     activeOrders.map((order) => {
                       const shopInfo = shops.find((s) => s.id === order.shopId);
-                      const momoMerchantCode = shopInfo?.momoCode?.trim() || '';
-                      const momoMerchantName = shopInfo?.momoName?.trim() || '';
-                      const ussdDialCode = momoMerchantCode ? `*182*8*1*${momoMerchantCode}*${order.totalPrice}#` : '';
                       const currentStepIdx = getStepIndex(order.status);
                       const isCancellable = order.status === 'Received' || order.status === 'Accepted' || order.status === 'Preparing';
                       const canConfirmDelivery = Boolean(order.assignedRider)
@@ -463,17 +441,17 @@ export const OrdersPage: React.FC = () => {
                             <OrderStatusTimeline orderId={order.id} />
                           </div>
 
-                          {/* 2-Column Grid: MoMo Payment Code & Rider Details */}
+                          {/* Payment proof and rider details */}
                           <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 sm:p-4">
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             
-                            {/* Card 1: Shop Payment Details & Device Proof Upload */}
+                            {/* Card 1: Payment status and proof upload */}
                             <div className="order-2 md:order-2 bg-white p-3 sm:p-4 rounded-xl border border-[#F06522]/20 space-y-3 flex flex-col justify-between">
                               <div className="space-y-2.5">
                                 <div className="flex items-center justify-between">
                                   <div className="flex items-center space-x-1.5 text-[#F06522] font-bold text-xs uppercase tracking-wider">
                                     <Smartphone className="w-4 h-4" />
-                                    <span>Pay the shop with MoMo</span>
+                                    <span>Payment proof</span>
                                   </div>
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                     order.paymentStatus === 'Paid'
@@ -484,65 +462,7 @@ export const OrdersPage: React.FC = () => {
                                   </span>
                                 </div>
 
-                                {/* MoMo Code Box */}
-                                <div className="bg-white p-3 rounded-xl border border-[#F06522]/30 space-y-1">
-                                  <div className="flex items-center justify-between">
-                                  <span className="text-[11px] text-gray-500 font-medium">MoMo Pay Code:</span>
-                                    {momoMerchantCode && <button
-                                      onClick={() => handleCopyCode(momoMerchantCode, ussdDialCode)}
-                                      className="flex items-center space-x-1 text-[11px] font-bold text-[#F06522] hover:underline cursor-pointer"
-                                    >
-                                      {copiedCode === momoMerchantCode ? (
-                                        <>
-                                          <Check className="w-3 h-3 text-emerald-600" />
-                                          <span className="text-emerald-600">Copied!</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="w-3 h-3" />
-                                          <span>Copy Code</span>
-                                        </>
-                                      )}
-                                    </button>}
-                                  </div>
-                                  <div className="text-base font-bold font-mono text-gray-900 tracking-wide">
-                                      {momoMerchantCode || 'Shop payment code unavailable'}
-                                  </div>
-                                  <div className="text-[11px] text-gray-600 font-semibold truncate">
-                                    {momoMerchantName || 'Payment account name unavailable'}
-                                  </div>
-                                </div>
-
-                                {/* USSD Quick Dial Instruction */}
-                                {momoMerchantCode && <div className="bg-white/80 p-2.5 rounded-xl border border-gray-200 text-xs text-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                  <div>
-                                    <div className="text-[10px] text-gray-500 font-bold uppercase">MTN / Airtel USSD Dial:</div>
-                                    <code className="text-xs font-mono font-bold text-[#056B4E]">{ussdDialCode}</code>
-                                  </div>
-                                  <div className="flex items-center space-x-1.5 self-end sm:self-center shrink-0">
-                                    <a
-                                      href={`tel:${encodeURIComponent(ussdDialCode)}`}
-                                      onClick={() => showToast(`Opening phone dialer: ${ussdDialCode}`)}
-                                      className="flex items-center space-x-1 px-3 py-1.5 bg-[#056B4E] hover:bg-[#03523B] text-white rounded-xl text-[11px] font-bold shadow-xs cursor-pointer transition-all active:scale-95"
-                                      title="Open phone dialer and dial USSD automatically"
-                                    >
-                                      <PhoneCall className="w-3.5 h-3.5" />
-                                      <span>Pay on Phone</span>
-                                    </a>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopyCode(ussdDialCode, ussdDialCode)}
-                                      className="flex items-center space-x-1 px-2.5 py-1.5 hover:bg-gray-100 rounded-xl text-gray-700 border border-gray-200 text-[11px] font-semibold cursor-pointer transition-colors"
-                                      title="Copy USSD code"
-                                    >
-                                      <Copy className="w-3.5 h-3.5" />
-                                      <span className="hidden sm:inline">Copy</span>
-                                    </button>
-                                  </div>
-                                </div>}
-
-                                {/* Amount Breakdown */}
+                                <p className="rounded-xl bg-orange-50 p-3 text-[11px] leading-relaxed text-gray-700">Pay the shop using the details they provide. Upload a receipt image here so the shop can verify payment. You do not need to enter a MoMo code or transaction ID.</p>
                               </div>
 
                               {/* Upload Proof of Payment Zone (Device Upload) */}
@@ -786,7 +706,7 @@ export const OrdersPage: React.FC = () => {
           )}
 
           {/* ========================================================
-              TAB 2: PROFILE & GPS LOCATION & MOMO PAYMENT SETTINGS
+              TAB 2: PROFILE & GPS LOCATION
              ======================================================== */}
           {activeTab === 'profile' && !currentUser && (
             <div className="bg-white rounded-2xl sm:rounded-2xl p-8 border border-gray-100 shadow-xs text-center space-y-4">
@@ -795,7 +715,7 @@ export const OrdersPage: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-gray-900">Sign in to view your profile</h2>
-                <p className="text-xs text-gray-500 mt-1">Manage your delivery address, MoMo details, and account settings.</p>
+                <p className="text-xs text-gray-500 mt-1">Manage your delivery address and account settings.</p>
               </div>
               <button
                 onClick={() => openLoginModal()}
@@ -851,7 +771,7 @@ export const OrdersPage: React.FC = () => {
                 </div>
               </div>}
 
-              {/* Form: Profile, GPS Location & MoMo Payment Configuration */}
+              {/* Form: Profile & GPS Location */}
               <form onSubmit={handleSaveProfile} className="space-y-5 text-xs">
                 
                 {/* Section 1: Customer Contact Info */}
@@ -942,61 +862,13 @@ export const OrdersPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Section 3: Customer MoMo Payment Account Settings */}
-                <div className="space-y-3 pt-3 border-t border-gray-100">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-2">
-                      <CreditCard className="w-4 h-4 text-[#F06522]" />
-                      <span>Mobile Money Account Settings</span>
-                    </h3>
-                    <span className="text-[11px] text-[#F06522] font-semibold">
-                      MTN MoMo / Airtel Money
-                    </span>
-                  </div>
-
-                  <div className="p-4 bg-[#FFF8F4] border border-[#F06522]/30 rounded-2xl space-y-3">
-                    <p className="text-gray-600 leading-snug">
-                      Your registered phone number and account name used for express checkout, merchant verification, and automated refund returns.
-                    </p>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-gray-700 font-semibold mb-1">
-                          MoMo Payment Number (MTN / Airtel)
-                        </label>
-                        <input
-                          type="tel"
-                          value={profMomoNumber}
-                          onChange={(e) => setProfMomoNumber(e.target.value)}
-                          placeholder="+250 788 123 456"
-                          required
-                          className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#F06522]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-gray-700 font-semibold mb-1">
-                          Registered MoMo Account Name
-                        </label>
-                        <input
-                          type="text"
-                          value={profMomoName}
-                          onChange={(e) => setProfMomoName(e.target.value)}
-                          placeholder="e.g. ALINE MUGISHA"
-                          required
-                          className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#F06522]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
                 {/* Submit Save Profile Settings */}
                 <div className="pt-2">
                   <button
                     type="submit"
                     className="w-full sm:w-auto px-6 py-2.5 bg-[#056B4E] hover:bg-[#03523B] text-white font-bold rounded-xl text-xs transition-all shadow-md cursor-pointer"
                   >
-                    Save Profile, GPS & Payment Settings
+                    Save Profile & GPS Settings
                   </button>
                 </div>
               </form>
